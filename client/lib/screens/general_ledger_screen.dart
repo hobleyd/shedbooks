@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../widgets/pinned_footer_table.dart';
 
 import '../models/general_ledger_entry.dart';
 import '../models/permission_page.dart';
@@ -403,41 +404,19 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     final bool canEdit =
         context.watch<PermissionService>().canWritePage(PermissionPage.adminGeneralLedger);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildTableHeader(),
-        const Divider(height: 1),
-        Expanded(
-          child: treeItems.isEmpty
-              ? const Center(
-                  child:
-                      Text('No entries yet. Use "Add entry" to create one.'),
-                )
-              : ListView.separated(
-                  itemCount: treeItems.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _buildTableRow(
-                    treeItems[i].row,
-                    treeItems[i].depth,
-                    direction,
-                  ),
-                ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed:
-                  (_saving || !canEdit) ? null : () => _addRow(direction),
-              icon: const Icon(Icons.add),
-              label: const Text('Add entry'),
-            ),
-          ),
-        ),
-      ],
+    return PinnedFooterTable(
+      header: _buildTableHeader(),
+      itemCount: treeItems.length,
+      itemBuilder: (_, i) => _buildTableRow(
+        treeItems[i].row,
+        treeItems[i].depth,
+        direction,
+      ),
+      emptyMessage: 'No entries yet. Use "Add entry" to create one.',
+      footer: TableAddButton(
+        label: 'Add entry',
+        onPressed: (_saving || !canEdit) ? null : () => _addRow(direction),
+      ),
     );
   }
 

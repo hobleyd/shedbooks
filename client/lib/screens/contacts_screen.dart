@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../widgets/pinned_footer_table.dart';
 
 import '../models/contact_entry.dart';
 import '../models/permission_action.dart';
@@ -651,33 +652,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   Widget _buildTable() {
     final bool canEdit = context.watch<PermissionService>().canWritePage(PermissionPage.adminContacts);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildTableHeader(),
-        const Divider(height: 1),
-        Expanded(
-          child: _rows.isEmpty
-              ? const Center(
-                  child: Text('No contacts yet. Use "Add contact" to create one.'),
-                )
-              : ListView.separated(
-                  controller: _scrollController,
-                  itemCount: _rows.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _buildTableRow(i),
-                ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: TextButton.icon(
-            onPressed: (_saving || !canEdit) ? null : _addRow,
-            icon: const Icon(Icons.add),
-            label: const Text('Add contact'),
-          ),
-        ),
-      ],
+    return PinnedFooterTable(
+      header: _buildTableHeader(),
+      controller: _scrollController,
+      itemCount: _rows.length,
+      itemBuilder: (_, i) => _buildTableRow(i),
+      emptyMessage: 'No contacts yet. Use "Add contact" to create one.',
+      footer: TableAddButton(
+        label: 'Add contact',
+        onPressed: (_saving || !canEdit) ? null : _addRow,
+      ),
     );
   }
 

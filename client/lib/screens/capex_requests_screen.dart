@@ -31,6 +31,7 @@ import '../services/api_client.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/read_only_field.dart';
+import '../widgets/pinned_footer_table.dart';
 
 /// Capital Expenditure Requests screen — the club's paper CER form, digitised.
 class CapexRequestsScreen extends StatefulWidget {
@@ -230,7 +231,6 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final canEdit = context.watch<PermissionService>().canWritePage(PermissionPage.capexRequests);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -246,12 +246,6 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
                   icon: const Icon(Icons.refresh),
                   onPressed: _load,
                   tooltip: 'Refresh',
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: canEdit ? () => _openDialog() : null,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('New Request'),
                 ),
               ],
             ],
@@ -287,60 +281,31 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
     final bool canApproveReject = permissions.canPerform(PermissionAction.capexApproveReject);
     final bool canEdit = permissions.canWritePage(PermissionPage.capexRequests);
 
-    if (_requests.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return PinnedFooterTable(
+      header: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
           children: [
-            const Icon(Icons.request_quote_outlined,
-                size: 48, color: Colors.black26),
-            const SizedBox(height: 12),
-            Text('No capex requests recorded.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: Colors.black54)),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: canEdit ? () => _openDialog() : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('New Request'),
-            ),
+            _sortHeader('Request No', 0, width: 110),
+            _sortHeader('Date', 1, width: 90),
+            _sortHeader('Prepared By', 2, width: 140),
+            _sortHeader('Description', 3),
+            _sortHeader('Total', 4, width: 90, alignment: Alignment.centerRight),
+            _sortHeader('Invoice', 7, width: 120, alignment: Alignment.centerRight),
+            _sortHeader('Status', 5, width: 100, alignment: Alignment.center),
+            _sortHeader('Executed', 6, width: 90, alignment: Alignment.center),
+            const SizedBox(width: 232),
           ],
         ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: Row(
-            children: [
-              _sortHeader('Request No', 0, width: 110),
-              _sortHeader('Date', 1, width: 90),
-              _sortHeader('Prepared By', 2, width: 140),
-              _sortHeader('Description', 3),
-              _sortHeader('Total', 4, width: 90, alignment: Alignment.centerRight),
-              _sortHeader('Invoice', 7, width: 120, alignment: Alignment.centerRight),
-              _sortHeader('Status', 5, width: 100, alignment: Alignment.center),
-              _sortHeader('Executed', 6, width: 90, alignment: Alignment.center),
-              const SizedBox(width: 232),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView.separated(
-            padding: EdgeInsets.zero,
-            itemCount: _requests.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (context, index) => _buildRow(_requests[index],
-                canApproveReject: canApproveReject, canEdit: canEdit),
-          ),
-        ),
-      ],
+      ),
+      itemCount: _requests.length,
+      itemBuilder: (context, index) => _buildRow(_requests[index],
+          canApproveReject: canApproveReject, canEdit: canEdit),
+      emptyMessage: 'No capex requests yet. Use "Add request" to create one.',
+      footer: TableAddButton(
+        label: 'Add request',
+        onPressed: canEdit ? () => _openDialog() : null,
+      ),
     );
   }
 

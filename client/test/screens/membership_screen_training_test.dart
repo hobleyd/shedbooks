@@ -154,10 +154,13 @@ void main() {
       // Assert
       expect(find.text('Role'), findsNothing);
       expect(find.text('Woodworking'), findsOneWidget);
-      final ScrollableState horizontal = tester
+      // The table only adds a horizontal scroll view when it doesn't fit.
+      final Iterable<ScrollableState> scrollingSideways = tester
           .stateList<ScrollableState>(find.byType(Scrollable))
-          .firstWhere((s) => s.position.axis == Axis.horizontal);
-      expect(horizontal.position.maxScrollExtent, 0);
+          .where((s) =>
+              s.position.axis == Axis.horizontal &&
+              s.position.maxScrollExtent > 0);
+      expect(scrollingSideways, isEmpty);
       expect(tester.takeException(), isNull);
     });
 

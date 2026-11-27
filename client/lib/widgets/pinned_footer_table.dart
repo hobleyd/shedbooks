@@ -1,43 +1,67 @@
 import 'package:flutter/material.dart';
 
-/// Lays out a table as a fixed [header], a scrolling list of [rows] and a
-/// [footer] — the "Add …" row, or the inline add form — that is always
-/// visible directly below the rows.
+/// The standard table layout, modelled on the Contacts table: a fixed
+/// [header], a divider, the scrolling rows (divided from each other, or a
+/// centred [emptyMessage] when there are none), a divider, and a [footer] —
+/// usually a [TableAddButton], or the inline add form while adding — pinned
+/// to the bottom of the available space.
 ///
-/// While the rows fit, the footer sits right under the last row; once they
-/// overflow, only the rows scroll and the footer stays pinned to the bottom
-/// of the available space. A footer taller than [maxFooterFraction] of the
-/// available height scrolls on its own, so the table never overflows.
+/// The table fills the width it is given. When [minWidth] is set and the
+/// space is narrower, the whole table (header, rows and footer together)
+/// scrolls horizontally so the columns stay aligned.
 ///
 /// Must be given a bounded height (e.g. inside an [Expanded]).
 class PinnedFooterTable extends StatelessWidget {
-  /// Creates a table with a fixed header, scrolling rows and pinned footer.
+  /// Creates a table whose rows are built lazily by [itemBuilder].
   const PinnedFooterTable({
     super.key,
     required this.header,
-    required this.rows,
+    required int this.itemCount,
+    required IndexedWidgetBuilder this.itemBuilder,
+    this.emptyMessage,
     this.footer,
     this.controller,
-    this.crossAxisAlignment = CrossAxisAlignment.stretch,
+    this.minWidth,
     this.maxFooterFraction = 0.6,
-  });
+  }) : body = null;
+
+  /// Creates a table around a ready-made scrolling [body] (e.g. a
+  /// [ReorderableListView]) that draws its own row dividers.
+  const PinnedFooterTable.custom({
+    super.key,
+    required this.header,
+    required Widget this.body,
+    this.footer,
+    this.minWidth,
+    this.maxFooterFraction = 0.6,
+  })  : itemCount = null,
+        itemBuilder = null,
+        emptyMessage = null,
+        controller = null;
 
   /// Column headings, kept visible above the scrolling rows.
   final Widget header;
 
-  /// The data rows (and any empty-state message) — the only part that scrolls.
-  final List<Widget> rows;
+  /// Number of data rows.
+  final int? itemCount;
 
-  /// The add row or inline add form, pinned below the rows.
+  /// Builds data row [index]. Rows must not draw their own dividers.
+  final IndexedWidgetBuilder? itemBuilder;
+
+  /// A ready-made scrolling body, used instead of [itemBuilder].
+  final Widget? body;
+
+  /// Shown centred in the row area when [itemCount] is zero.
+  final String? emptyMessage;
+
+  /// The add button or inline add form, pinned below the rows.
   final Widget? footer;
 
   /// Optional controller for the rows' scroll view.
   final ScrollController? controller;
 
-  /// Horizontal alignment of header, rows and footer. Use
-  /// [CrossAxisAlignment.start] when the table sits inside a horizontal
-  /// scroll view (unbounded width), where `stretch` is not allowed.
-  final CrossAxisAlignment crossAxisAlignment;
+  /// The narrowest the table may get before it scrolls horizontally.
+  final double? minWidth;
 
   /// The largest share of the available height the footer may take before
   /// it scrolls internally.
@@ -47,30 +71,78 @@ class PinnedFooterTable extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double maxFooterHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight * maxFooterFraction
-            : double.infinity;
-        return Column(
-          crossAxisAlignment: crossAxisAlignment,
-          children: [
-            header,
-            Flexible(
-              child: SingleChildScrollView(
-                controller: controller,
-                child: Column(
-                  crossAxisAlignment: crossAxisAlignment,
-                  children: rows,
-                ),
-              ),
-            ),
-            if (footer != null)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: maxFooterHeight),
-                child: SingleChildScrollView(child: footer),
-              ),
-          ],
+        final double width = minWidth != null && minWidth! > constraints.maxWidth
+            ? minWidth!
+            : constraints.maxWidth;
+        final Widget table = SizedBox(
+          width: width,
+          height: constraints.maxHeight,
+          child: _buildTable(context, constraints.maxHeight),
+        );
+        if (width <= constraints.maxWidth) return table;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: table,
         );
       },
+    );
+  }
+
+  Widget _buildTable(BuildContext context, double maxHeight) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        const Divider(height: 1),
+        Expanded(child: body ?? _buildRows(context)),
+        if (footer != null) ...[
+          const Divider(height: 1),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight * maxFooterFraction),
+            child: SingleChildScrollView(child: footer),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildRows(BuildContext context) {
+    if (itemCount == 0 && emptyMessage != null) {
+      return Center(child: Text(emptyMessage!));
+    }
+    return ListView.separated(
+      controller: controller,
+      padding: EdgeInsets.zero,
+      itemCount: itemCount!,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: itemBuilder!,
+    );
+  }
+}
+
+/// The standard "+ Add …" button pinned under a [PinnedFooterTable].
+class TableAddButton extends StatelessWidget {
+  /// Creates an add button; a null [onPressed] shows it disabled.
+  const TableAddButton({super.key, required this.label, this.onPressed});
+
+  /// Button text, e.g. "Add contact".
+  final String label;
+
+  /// Starts adding a row; null disables the button.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.add),
+          label: Text(label),
+        ),
+      ),
     );
   }
 }

@@ -2039,26 +2039,20 @@ class _MemberTableState extends State<_MemberTable> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Container(
-      color: Theme.of(context)
-          .colorScheme
-          .surfaceContainerHighest
-          .withAlpha(100),
-      child: Row(
-        children: [
-          const SizedBox(width: _kExpandW),
-          _headerCell(context, 'First Name', 0, _kFirstNameW),
-          _headerCell(context, 'Last Name', 1, _kLastNameW),
-          _headerCell(context, 'Date Joined', 2, _kDateJoinedW),
-          _headerCell(context, 'Status', 3, _kStatusW),
-          _headerCell(context, 'Phone', 7, _kPhoneW),
-          _headerCell(context, 'Woodworking', 10, _trainingW),
-          _headerCell(context, 'Metalworking', 11, _trainingW),
-          _headerCell(context, 'Gym Waiver', 12, _kGymWaiverW),
-          _headerCell(context, 'O365', 13, _kO365W),
-          const SizedBox(width: _kActionsW),
-        ],
-      ),
+    return Row(
+      children: [
+        const SizedBox(width: _kExpandW),
+        _headerCell(context, 'First Name', 0, _kFirstNameW),
+        _headerCell(context, 'Last Name', 1, _kLastNameW),
+        _headerCell(context, 'Date Joined', 2, _kDateJoinedW),
+        _headerCell(context, 'Status', 3, _kStatusW),
+        _headerCell(context, 'Phone', 7, _kPhoneW),
+        _headerCell(context, 'Woodworking', 10, _trainingW),
+        _headerCell(context, 'Metalworking', 11, _trainingW),
+        _headerCell(context, 'Gym Waiver', 12, _kGymWaiverW),
+        _headerCell(context, 'O365', 13, _kO365W),
+        const SizedBox(width: _kActionsW),
+      ],
     );
   }
 
@@ -2070,14 +2064,7 @@ class _MemberTableState extends State<_MemberTable> {
     final isEditing = isPending || (_editing.contains(key) && widget.canEdit);
 
     if (isEditing) {
-      return Container(
-        decoration: const BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: Color(0x1F000000), width: 0.5),
-          ),
-        ),
-        child: _buildEditPanel(context, row, key: key, isPending: isPending),
-      );
+      return _buildEditPanel(context, row, key: key, isPending: isPending);
     }
 
     final isExpanded = _expanded.contains(key);
@@ -2088,9 +2075,6 @@ class _MemberTableState extends State<_MemberTable> {
         color: isDirty
             ? Theme.of(context).colorScheme.tertiaryContainer.withAlpha(60)
             : null,
-        border: const Border(
-          bottom: BorderSide(color: Color(0x1F000000), width: 0.5),
-        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2263,29 +2247,6 @@ class _MemberTableState extends State<_MemberTable> {
     );
   }
 
-  Widget _buildAddLink(BuildContext context) {
-    return InkWell(
-      onTap: widget.onAddNew,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            const SizedBox(width: _kExpandW),
-            Icon(Icons.add,
-                size: 16, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 4),
-            Text(
-              'Add member',
-              style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.primary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -2299,31 +2260,23 @@ class _MemberTableState extends State<_MemberTable> {
   }
 
   Widget _buildTable(BuildContext context) {
-    // Header and the add row (or the new member being entered) stay put;
-    // only the member rows scroll. The horizontal scroll wraps all three so
-    // the columns stay aligned.
-    final Widget? footer = widget.pendingRow != null
-        ? _buildRow(context, widget.pendingRow!, isPending: true)
-        : widget.canEdit
-            ? _buildAddLink(context)
-            : null;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: PinnedFooterTable(
-        controller: _scrollController,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        header: _buildHeader(context),
-        rows: [
-          if (widget.rows.isEmpty && widget.pendingRow == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(_kExpandW + 4, 24, 16, 24),
-              child: Text('No members yet.',
-                  style: Theme.of(context).textTheme.bodySmall),
+    final _MemberRow? pending = widget.pendingRow;
+    return PinnedFooterTable(
+      minWidth: _tableW,
+      controller: _scrollController,
+      header: _buildHeader(context),
+      itemCount: widget.rows.length,
+      itemBuilder: (BuildContext context, int i) =>
+          _buildRow(context, widget.rows[i]),
+      emptyMessage: pending == null
+          ? 'No members yet. Use "Add member" to create one.'
+          : null,
+      footer: pending != null
+          ? _buildRow(context, pending, isPending: true)
+          : TableAddButton(
+              label: 'Add member',
+              onPressed: widget.canEdit ? widget.onAddNew : null,
             ),
-          ...widget.rows.map((row) => _buildRow(context, row)),
-        ],
-        footer: footer,
-      ),
     );
   }
 }

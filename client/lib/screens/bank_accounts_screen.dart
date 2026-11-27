@@ -26,6 +26,7 @@ import '../models/permission_page.dart';
 import '../services/api_client.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
+import '../widgets/pinned_footer_table.dart';
 
 /// Admin screen for managing bank accounts.
 class BankAccountsScreen extends StatefulWidget {
@@ -167,8 +168,6 @@ class _BankAccountsScreenState extends State<BankAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isAdmin =
-        context.watch<PermissionService>().canWritePage(PermissionPage.adminBankAccounts);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -184,12 +183,6 @@ class _BankAccountsScreenState extends State<BankAccountsScreen> {
                   icon: const Icon(Icons.refresh),
                   onPressed: _load,
                   tooltip: 'Refresh',
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: isAdmin ? () => _openDialog() : null,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add Bank Account'),
                 ),
               ],
             ],
@@ -223,71 +216,55 @@ class _BankAccountsScreenState extends State<BankAccountsScreen> {
   Widget _buildList() {
     final bool isAdmin =
         context.watch<PermissionService>().canWritePage(PermissionPage.adminBankAccounts);
-    if (_accounts.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.account_balance_outlined,
-                size: 48, color: Colors.black26),
-            const SizedBox(height: 12),
-            Text('No bank accounts configured.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: Colors.black54)),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: isAdmin ? () => _openDialog() : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Bank Account'),
-            ),
-          ],
-        ),
-      );
-    }
-
     final headerStyle = Theme.of(context)
         .textTheme
         .labelLarge
         ?.copyWith(fontWeight: FontWeight.bold);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 896),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final Widget header = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      child: Row(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-            child: Row(
-              children: [
-                const SizedBox(width: 32),
-                SizedBox(width: 180, child: Text('Bank', style: headerStyle)),
-                SizedBox(width: 200, child: Text('Account Name', style: headerStyle)),
-                SizedBox(width: 90, child: Text('BSB', style: headerStyle)),
-                SizedBox(width: 120, child: Text('Account No.', style: headerStyle)),
-                SizedBox(width: 110, child: Text('Type', style: headerStyle)),
-                SizedBox(width: 60, child: Text('Currency', style: headerStyle)),
-                const SizedBox(width: 80),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ReorderableListView(
-              buildDefaultDragHandles: false,
-              padding: EdgeInsets.zero,
-              onReorderItem: isAdmin ? _reorder : (_, __) {},
-              children: _accounts
-                  .asMap()
-                  .entries
-                  .map((e) => _buildRow(e.value,
-                      index: e.key, isAdmin: isAdmin))
-                  .toList(),
-            ),
-          ),
+          const SizedBox(width: 32),
+          SizedBox(width: 180, child: Text('Bank', style: headerStyle)),
+          Expanded(child: Text('Account Name', style: headerStyle)),
+          SizedBox(width: 90, child: Text('BSB', style: headerStyle)),
+          SizedBox(width: 120, child: Text('Account No.', style: headerStyle)),
+          SizedBox(width: 110, child: Text('Type', style: headerStyle)),
+          SizedBox(width: 60, child: Text('Currency', style: headerStyle)),
+          const SizedBox(width: 80),
         ],
       ),
+    );
+    final Widget footer = TableAddButton(
+      label: 'Add bank account',
+      onPressed: isAdmin ? () => _openDialog() : null,
+    );
+
+    if (_accounts.isEmpty) {
+      return PinnedFooterTable(
+        header: header,
+        itemCount: 0,
+        itemBuilder: (_, __) => const SizedBox.shrink(),
+        emptyMessage:
+            'No bank accounts yet. Use "Add bank account" to create one.',
+        footer: footer,
+      );
+    }
+
+    return PinnedFooterTable.custom(
+      header: header,
+      body: ReorderableListView(
+        buildDefaultDragHandles: false,
+        padding: EdgeInsets.zero,
+        onReorderItem: isAdmin ? _reorder : (_, __) {},
+        children: _accounts
+            .asMap()
+            .entries
+            .map((e) => _buildRow(e.value, index: e.key, isAdmin: isAdmin))
+            .toList(),
+      ),
+      footer: footer,
     );
   }
 
@@ -317,8 +294,7 @@ class _BankAccountsScreenState extends State<BankAccountsScreen> {
                     style: Theme.of(context).textTheme.bodyMedium,
                     overflow: TextOverflow.ellipsis),
               ),
-              SizedBox(
-                width: 200,
+              Expanded(
                 child: Text(account.accountName,
                     style: Theme.of(context).textTheme.bodyMedium,
                     overflow: TextOverflow.ellipsis),
@@ -371,7 +347,7 @@ class _BankAccountsScreenState extends State<BankAccountsScreen> {
             ],
           ),
         ),
-        const Divider(height: 1),
+        if (index < _accounts.length - 1) const Divider(height: 1),
       ],
     );
   }

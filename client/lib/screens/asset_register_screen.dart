@@ -1246,28 +1246,6 @@ class _AssetTableState extends State<_AssetTable> {
 
   // ── Build ───────────────────────────────────────────────────────────────────
 
-  Widget _buildAddLink(BuildContext context) {
-    return InkWell(
-      onTap: widget.onAddNew,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            Icon(Icons.add,
-                size: 16, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 4),
-            Text(
-              'Add asset',
-              style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.primary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final filteredRows = widget.sectionFilter == null
@@ -1278,62 +1256,45 @@ class _AssetTableState extends State<_AssetTable> {
                 .where((r) => widget.sectionFilter!.contains(r.assetTypeCtrl.text))
                 .toList();
 
-    // Header and the add row (or the new asset being entered) stay put;
-    // only the asset rows scroll. The horizontal scroll wraps all three so
-    // the columns stay aligned.
-    final Widget? footer = widget.pendingRow != null
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildEditPanel(context, widget.pendingRow!,
-                  key: 'pending', isPending: true),
-              const Divider(height: 1),
-            ],
-          )
-        : widget.canEdit
-            ? _buildAddLink(context)
-            : null;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: _kTableMinWidth),
-        child: PinnedFooterTable(
-          controller: _scrollController,
+    return PinnedFooterTable(
+      minWidth: _kTableMinWidth,
+      controller: _scrollController,
+      header: Row(children: [
+        _sortHeader(context, 'Asset No', 0, _kAssetNoW),
+        _sortHeader(context, 'Section', 1, _kTypeW),
+        _sortHeader(context, 'Description', 2, _kDescW),
+        _sortHeader(context, 'Brand', 3, _kBrandW),
+        _sortHeader(context, 'Identification', 4, _kIdentW),
+        _sortHeader(context, 'Serial No', 5, _kSerialW),
+        _sortHeader(context, 'Year', 6, _kYearW),
+        _sortHeader(context, 'Est. Value', 7, _kValueW),
+        SizedBox(width: _kActionsW),
+      ]),
+      itemCount: filteredRows.length,
+      itemBuilder: (BuildContext context, int i) {
+        final _AssetRow row = filteredRows[i];
+        final String key = row.id ?? 'new-${row.hashCode}';
+        final bool isEditing = _editing.contains(key);
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          header: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Row(children: [
-                  _sortHeader(context, 'Asset No', 0, _kAssetNoW),
-                  _sortHeader(context, 'Section', 1, _kTypeW),
-                  _sortHeader(context, 'Description', 2, _kDescW),
-                  _sortHeader(context, 'Brand', 3, _kBrandW),
-                  _sortHeader(context, 'Identification', 4, _kIdentW),
-                  _sortHeader(context, 'Serial No', 5, _kSerialW),
-                  _sortHeader(context, 'Year', 6, _kYearW),
-                  _sortHeader(context, 'Est. Value', 7, _kValueW),
-                  SizedBox(width: _kActionsW),
-                ]),
-              ),
-              const Divider(height: 1),
-            ],
-          ),
-          rows: [
-            ...filteredRows.expand((row) {
-              final key = row.id ?? 'new-${row.hashCode}';
-              final isEditing = _editing.contains(key);
-              return [
-                _buildDataRow(context, row, key, isEditing),
-                if (isEditing) _buildEditPanel(context, row, key: key),
-                const Divider(height: 1),
-              ];
-            }),
+          children: [
+            _buildDataRow(context, row, key, isEditing),
+            if (isEditing) _buildEditPanel(context, row, key: key),
           ],
-          footer: footer,
-        ),
-      ),
+        );
+      },
+      emptyMessage: widget.pendingRow != null
+          ? null
+          : widget.rows.isEmpty
+              ? 'No assets yet. Use "Add asset" to create one.'
+              : 'No assets in the selected sections.',
+      footer: widget.pendingRow != null
+          ? _buildEditPanel(context, widget.pendingRow!,
+              key: 'pending', isPending: true)
+          : TableAddButton(
+              label: 'Add asset',
+              onPressed: widget.canEdit ? widget.onAddNew : null,
+            ),
     );
   }
 

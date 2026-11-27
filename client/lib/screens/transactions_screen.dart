@@ -1370,10 +1370,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   Widget _buildTransactionTab(List<TransactionEntry> txns, bool isMoneyOut) {
-    return Align(
-      alignment: Alignment.topLeft,
-      child: _buildTransactionList(txns, isMoneyOut),
-    );
+    return _buildTransactionList(txns, isMoneyOut);
   }
 
   Widget _buildMonthNav() {
@@ -1436,172 +1433,134 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   Widget _buildTransactionList(List<TransactionEntry> txns, bool isMoneyOut) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 900),
-      // Header and the add row stay put; only the transaction rows scroll.
-      child: PinnedFooterTable(
-        header: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    // The other lines of a split being edited are shown inside the edit form.
+    final List<TransactionEntry> visible = txns
+        .where((t) =>
+            _editingId == null ||
+            t.id == _editingId ||
+            t.splitGroupId == null ||
+            t.splitGroupId != _editingSplitGroupId)
+        .toList();
+    final String emptyMessage = _isGlMode
+        ? 'No transactions for ${_searchGlPair!.incomeGl.description} in $_searchYear.'
+        : _isSearchMode
+            ? 'No transactions for ${_searchContact!.name} in $_searchYear.'
+            : 'No transactions for this month.';
+    return PinnedFooterTable(
+      header: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (isMoneyOut && context.read<PermissionService>().canPerform(PermissionAction.transactionsBankUpload))
-                    SizedBox(
-                      width: 40,
-                      child: Builder(builder: (context) {
-                        final selectable =
-                            txns.where((t) => !t.bankMatched).toList();
-                        return Checkbox(
-                          value: selectable.isNotEmpty &&
-                              selectable.every(
-                                  (t) => _selectedTransactionIds.contains(t.id)),
-                          tristate: true,
-                          onChanged: selectable.isEmpty
-                              ? null
-                              : (v) {
-                                  setState(() {
-                                    if (v == true) {
-                                      _selectedTransactionIds
-                                          .addAll(selectable.map((t) => t.id));
-                                    } else {
-                                      for (final t in selectable) {
-                                        _selectedTransactionIds.remove(t.id);
-                                      }
-                                    }
-                                  });
-                                },
-                        );
-                      }),
-                    ),
-                  SizedBox(width: 90, child: _colHeader('Date', 0)),
-                  SizedBox(width: 180, child: _colHeader('Contact', 1)),
-                  SizedBox(width: 150, child: _colHeader('Account', 2)),
-                  Expanded(child: _colHeader('Description', 3)),
-                  SizedBox(width: 80, child: _colHeader('Receipt', 4)),
-                  SizedBox(
-                      width: 120,
-                      child: _colHeader('Amount', 5,
-                          align: MainAxisAlignment.end)),
-                  SizedBox(
-                    width: 80,
-                    child: Center(
-                      child: Text(
-                        'Matched',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 60,
-                    child: Center(
-                      child: Text(
-                        'Cash',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 110),
-                ],
+            if (isMoneyOut && context.read<PermissionService>().canPerform(PermissionAction.transactionsBankUpload))
+              SizedBox(
+                width: 40,
+                child: Builder(builder: (context) {
+                  final selectable =
+                      txns.where((t) => !t.bankMatched).toList();
+                  return Checkbox(
+                    value: selectable.isNotEmpty &&
+                        selectable.every(
+                            (t) => _selectedTransactionIds.contains(t.id)),
+                    tristate: true,
+                    onChanged: selectable.isEmpty
+                        ? null
+                        : (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedTransactionIds
+                                    .addAll(selectable.map((t) => t.id));
+                              } else {
+                                for (final t in selectable) {
+                                  _selectedTransactionIds.remove(t.id);
+                                }
+                              }
+                            });
+                          },
+                  );
+                }),
+              ),
+            SizedBox(width: 90, child: _colHeader('Date', 0)),
+            SizedBox(width: 180, child: _colHeader('Contact', 1)),
+            SizedBox(width: 150, child: _colHeader('Account', 2)),
+            Expanded(child: _colHeader('Description', 3)),
+            SizedBox(width: 80, child: _colHeader('Receipt', 4)),
+            SizedBox(
+                width: 120,
+                child: _colHeader('Amount', 5,
+                    align: MainAxisAlignment.end)),
+            SizedBox(
+              width: 80,
+              child: Center(
+                child: Text(
+                  'Matched',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
               ),
             ),
-            const Divider(height: 1),
+            SizedBox(
+              width: 60,
+              child: Center(
+                child: Text(
+                  'Cash',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            const SizedBox(width: 110),
           ],
         ),
-        rows: [
-          if (txns.isEmpty && !_isSearchMode && !_isGlMode)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
-              child: Text('No transactions for this month.',
-                  style: const TextStyle(color: Colors.black54)),
-            ),
-          if (txns.isEmpty && _isSearchMode)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
-              child: Text(
-                  'No transactions for ${_searchContact!.name} in $_searchYear.',
-                  style: const TextStyle(color: Colors.black54)),
-            ),
-          if (txns.isEmpty && _isGlMode)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
-              child: Text(
-                  'No transactions for ${_searchGlPair!.incomeGl.description} in $_searchYear.',
-                  style: const TextStyle(color: Colors.black54)),
-            ),
-          ...txns.map((t) => _buildTransactionRow(t, isMoneyOut)),
-        ],
-        footer: _buildAddSection(isMoneyOut),
       ),
+      itemCount: visible.length,
+      itemBuilder: (_, i) => _buildTransactionRow(visible[i], isMoneyOut),
+      emptyMessage: emptyMessage,
+      footer: _buildAddSection(isMoneyOut),
     );
   }
 
-  Widget _buildAddSection(bool isMoneyOut) {
+  /// The add button, or the inline add form while adding; null in contact /
+  /// GL search mode, where new transactions can't be added.
+  Widget? _buildAddSection(bool isMoneyOut) {
+    if (_isSearchMode || _isGlMode) return null;
     final bool canEdit =
         context.read<PermissionService>().canWritePage(PermissionPage.transactions);
-    if (!canEdit || _isSearchMode || _isGlMode) return const SizedBox.shrink();
 
     final isAdding = isMoneyOut ? _addingMoneyOut : _addingMoneyIn;
 
-    if (isAdding) {
-      return Column(
-        children: [
-          TransactionForm(
-            key: ValueKey(isMoneyOut ? 'add-out' : 'add-in'),
-            contacts: _contacts,
-            glEntries: _glEntries,
-            bankAccounts: _bankAccountSummaries,
-            nextMoneyOutReceipt: _formatMoneyOutReceipt(),
-            initialDirection:
-                isMoneyOut ? GlDirection.moneyOut : GlDirection.moneyIn,
-            compact: true,
-            isSaving: _saving,
-            onSave: _save,
-            onCancel: () => setState(() {
-              if (isMoneyOut) _addingMoneyOut = false;
-              else _addingMoneyIn = false;
-            }),
-          ),
-          const Divider(height: 1),
-        ],
+    if (isAdding && canEdit) {
+      return TransactionForm(
+        key: ValueKey(isMoneyOut ? 'add-out' : 'add-in'),
+        contacts: _contacts,
+        glEntries: _glEntries,
+        bankAccounts: _bankAccountSummaries,
+        nextMoneyOutReceipt: _formatMoneyOutReceipt(),
+        initialDirection:
+            isMoneyOut ? GlDirection.moneyOut : GlDirection.moneyIn,
+        compact: true,
+        isSaving: _saving,
+        onSave: _save,
+        onCancel: () => setState(() {
+          if (isMoneyOut) _addingMoneyOut = false;
+          else _addingMoneyIn = false;
+        }),
       );
     }
 
-    return Column(
-      children: [
-        InkWell(
-          onTap: () => setState(() {
-            if (isMoneyOut) _addingMoneyOut = true;
-            else _addingMoneyIn = true;
-            _saving = false;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            child: Row(
-              children: [
-                if (isMoneyOut && context.read<PermissionService>().canPerform(PermissionAction.transactionsBankUpload)) const SizedBox(width: 40),
-                Icon(Icons.add,
-                    size: 16,
-                    color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 4),
-                Text('Add transaction',
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.primary)),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1),
-      ],
+    return TableAddButton(
+      label: 'Add transaction',
+      onPressed: canEdit
+          ? () => setState(() {
+                if (isMoneyOut) _addingMoneyOut = true;
+                else _addingMoneyIn = true;
+                _saving = false;
+              })
+          : null,
     );
   }
 
@@ -1645,16 +1604,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             onSave: _saveEdit,
             onCancel: _cancelEdit,
           ),
-          const Divider(height: 1),
         ],
       );
-    }
-
-    // The other lines of a split being edited are shown inside the edit form.
-    if (_editingId != null &&
-        t.splitGroupId != null &&
-        t.splitGroupId == _editingSplitGroupId) {
-      return const SizedBox.shrink();
     }
 
     final parts = t.transactionDate.split('-');
@@ -1887,7 +1838,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             ],
           ),
         ),
-        const Divider(height: 1),
       ],
     );
   }

@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../widgets/pinned_footer_table.dart';
 
 import '../models/gst_rate_entry.dart';
 import '../models/permission_page.dart';
@@ -379,32 +380,15 @@ class _GstManagementScreenState extends State<GstManagementScreen> {
   Widget _buildTable() {
     final bool isAdmin =
         context.watch<PermissionService>().canWritePage(PermissionPage.adminGstManagement);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildTableHeader(),
-        const Divider(height: 1),
-        Expanded(
-          child: _rows.isEmpty
-              ? const Center(
-                  child: Text('No rates yet. Use "Add rate" to create one.'),
-                )
-              : ListView.separated(
-                  itemCount: _rows.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _buildTableRow(i),
-                ),
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: TextButton.icon(
-            onPressed: (_saving || !isAdmin) ? null : _addRow,
-            icon: const Icon(Icons.add),
-            label: const Text('Add rate'),
-          ),
-        ),
-      ],
+    return PinnedFooterTable(
+      header: _buildTableHeader(),
+      itemCount: _rows.length,
+      itemBuilder: (_, i) => _buildTableRow(i),
+      emptyMessage: 'No rates yet. Use "Add rate" to create one.',
+      footer: TableAddButton(
+        label: 'Add rate',
+        onPressed: (_saving || !isAdmin) ? null : _addRow,
+      ),
     );
   }
 

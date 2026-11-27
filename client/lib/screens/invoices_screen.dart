@@ -597,12 +597,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: _buildTable(),
-            ),
-          ),
+          Expanded(child: _buildTable()),
         ],
       ),
     );
@@ -613,92 +608,77 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     final canManageUnpaid = permissions.canPerform(PermissionAction.invoicesManageUnpaid);
     final canEdit = permissions.canWritePage(PermissionPage.invoices);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 900),
-      // Header and the add row (or add form) stay put; only the invoice
-      // rows scroll.
-      child: PinnedFooterTable(
-        header: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PinnedFooterTable(
+      header: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: Text('Invoice #',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  SizedBox(
-                    width: 90,
-                    child: Text('Date',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  Expanded(
-                    child: Text('Contact',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  SizedBox(
-                    width: 110,
-                    child: Text('Total',
-                        textAlign: TextAlign.right,
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 16),
-                  SizedBox(
-                    width: 70,
-                    child: Text('Status',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 110),
-                ],
-              ),
+            SizedBox(
+              width: 120,
+              child: Text('Invoice #',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold)),
             ),
-            const Divider(height: 1),
+            SizedBox(
+              width: 90,
+              child: Text('Date',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            Expanded(
+              child: Text('Contact',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            SizedBox(
+              width: 110,
+              child: Text('Total',
+                  textAlign: TextAlign.right,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 16),
+            SizedBox(
+              width: 70,
+              child: Text('Status',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 110),
           ],
         ),
-        rows: [
-          if (_invoices.isEmpty && !_addingNew)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16, horizontal: 4),
-              child: Text('No invoices yet.',
-                  style: TextStyle(color: Colors.black54)),
-            ),
-
-          // Invoice rows
-          for (final inv in _invoices)
-            if (_editingId == inv.id)
-              _editingId != null && _inlineLoadingDetails
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : _buildInlineForm(isEdit: true, editInvoice: inv)
-            else
-              _buildInvoiceRow(inv, canManageUnpaid: canManageUnpaid, canEdit: canEdit),
-        ],
-        footer: _addingNew
-            ? _buildInlineForm(isEdit: false)
-            : canEdit
-                ? _buildAddRow()
-                : null,
       ),
+      itemCount: _invoices.length,
+      itemBuilder: (_, i) {
+        final InvoiceEntry inv = _invoices[i];
+        if (_editingId != inv.id) {
+          return _buildInvoiceRow(inv,
+              canManageUnpaid: canManageUnpaid, canEdit: canEdit);
+        }
+        return _inlineLoadingDetails
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : _buildInlineForm(isEdit: true, editInvoice: inv);
+      },
+      emptyMessage: 'No invoices yet. Use "Add invoice" to create one.',
+      footer: _addingNew
+          ? _buildInlineForm(isEdit: false)
+          : TableAddButton(
+              label: 'Add invoice',
+              onPressed: canEdit ? _startAdd : null,
+            ),
     );
   }
 
@@ -817,32 +797,6 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             ],
           ),
         ),
-        const Divider(height: 1),
-      ],
-    );
-  }
-
-  Widget _buildAddRow() {
-    return Column(
-      children: [
-        InkWell(
-          onTap: _startAdd,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            child: Row(
-              children: [
-                Icon(Icons.add,
-                    size: 16, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 4),
-                Text('Add invoice',
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.primary)),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1),
       ],
     );
   }
@@ -1044,7 +998,6 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             ],
           ),
         ),
-        const Divider(height: 1),
       ],
     );
   }
