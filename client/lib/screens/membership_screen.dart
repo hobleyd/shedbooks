@@ -39,6 +39,7 @@ import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
 import '../widgets/member_contacts_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
+import '../widgets/pinned_footer_table.dart';
 
 // ── Date format helpers ────────────────────────────────────────────────────
 
@@ -2298,28 +2299,30 @@ class _MemberTableState extends State<_MemberTable> {
   }
 
   Widget _buildTable(BuildContext context) {
+    // Header and the add row (or the new member being entered) stay put;
+    // only the member rows scroll. The horizontal scroll wraps all three so
+    // the columns stay aligned.
+    final Widget? footer = widget.pendingRow != null
+        ? _buildRow(context, widget.pendingRow!, isPending: true)
+        : widget.canEdit
+            ? _buildAddLink(context)
+            : null;
     return SingleChildScrollView(
-      controller: _scrollController,
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(context),
-            if (widget.rows.isEmpty && widget.pendingRow == null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(_kExpandW + 4, 24, 16, 24),
-                child: Text('No members yet.',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ),
-            ...widget.rows.map((row) => _buildRow(context, row)),
-            if (widget.pendingRow != null)
-              _buildRow(context, widget.pendingRow!, isPending: true),
-            if (widget.canEdit && widget.pendingRow == null)
-              _buildAddLink(context),
-          ],
-        ),
+      scrollDirection: Axis.horizontal,
+      child: PinnedFooterTable(
+        controller: _scrollController,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        header: _buildHeader(context),
+        rows: [
+          if (widget.rows.isEmpty && widget.pendingRow == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(_kExpandW + 4, 24, 16, 24),
+              child: Text('No members yet.',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ...widget.rows.map((row) => _buildRow(context, row)),
+        ],
+        footer: footer,
       ),
     );
   }

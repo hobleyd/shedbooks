@@ -47,6 +47,7 @@ import 'import_cba_screen.dart';
 import 'import_cashflow_manager_screen.dart';
 import 'import_transactions_screen.dart';
 import '../widgets/pdf_report_components.dart';
+import '../widgets/pinned_footer_table.dart';
 import '../widgets/transaction_form.dart';
 import '../widgets/transaction_receipt_pdf.dart';
 import '../widgets/transactions_pdf_report.dart';
@@ -1369,7 +1370,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   Widget _buildTransactionTab(List<TransactionEntry> txns, bool isMoneyOut) {
-    return SingleChildScrollView(
+    return Align(
+      alignment: Alignment.topLeft,
       child: _buildTransactionList(txns, isMoneyOut),
     );
   }
@@ -1436,81 +1438,85 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   Widget _buildTransactionList(List<TransactionEntry> txns, bool isMoneyOut) {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 900),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (isMoneyOut && context.read<PermissionService>().canPerform(PermissionAction.transactionsBankUpload))
-                  SizedBox(
-                    width: 40,
-                    child: Builder(builder: (context) {
-                      final selectable =
-                          txns.where((t) => !t.bankMatched).toList();
-                      return Checkbox(
-                        value: selectable.isNotEmpty &&
-                            selectable.every(
-                                (t) => _selectedTransactionIds.contains(t.id)),
-                        tristate: true,
-                        onChanged: selectable.isEmpty
-                            ? null
-                            : (v) {
-                                setState(() {
-                                  if (v == true) {
-                                    _selectedTransactionIds
-                                        .addAll(selectable.map((t) => t.id));
-                                  } else {
-                                    for (final t in selectable) {
-                                      _selectedTransactionIds.remove(t.id);
+      // Header and the add row stay put; only the transaction rows scroll.
+      child: PinnedFooterTable(
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (isMoneyOut && context.read<PermissionService>().canPerform(PermissionAction.transactionsBankUpload))
+                    SizedBox(
+                      width: 40,
+                      child: Builder(builder: (context) {
+                        final selectable =
+                            txns.where((t) => !t.bankMatched).toList();
+                        return Checkbox(
+                          value: selectable.isNotEmpty &&
+                              selectable.every(
+                                  (t) => _selectedTransactionIds.contains(t.id)),
+                          tristate: true,
+                          onChanged: selectable.isEmpty
+                              ? null
+                              : (v) {
+                                  setState(() {
+                                    if (v == true) {
+                                      _selectedTransactionIds
+                                          .addAll(selectable.map((t) => t.id));
+                                    } else {
+                                      for (final t in selectable) {
+                                        _selectedTransactionIds.remove(t.id);
+                                      }
                                     }
-                                  }
-                                });
-                              },
-                      );
-                    }),
-                  ),
-                SizedBox(width: 90, child: _colHeader('Date', 0)),
-                SizedBox(width: 180, child: _colHeader('Contact', 1)),
-                SizedBox(width: 150, child: _colHeader('Account', 2)),
-                Expanded(child: _colHeader('Description', 3)),
-                SizedBox(width: 80, child: _colHeader('Receipt', 4)),
-                SizedBox(
-                    width: 120,
-                    child: _colHeader('Amount', 5,
-                        align: MainAxisAlignment.end)),
-                SizedBox(
-                  width: 80,
-                  child: Center(
-                    child: Text(
-                      'Matched',
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelLarge
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                                  });
+                                },
+                        );
+                      }),
+                    ),
+                  SizedBox(width: 90, child: _colHeader('Date', 0)),
+                  SizedBox(width: 180, child: _colHeader('Contact', 1)),
+                  SizedBox(width: 150, child: _colHeader('Account', 2)),
+                  Expanded(child: _colHeader('Description', 3)),
+                  SizedBox(width: 80, child: _colHeader('Receipt', 4)),
+                  SizedBox(
+                      width: 120,
+                      child: _colHeader('Amount', 5,
+                          align: MainAxisAlignment.end)),
+                  SizedBox(
+                    width: 80,
+                    child: Center(
+                      child: Text(
+                        'Matched',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: 60,
-                  child: Center(
-                    child: Text(
-                      'Cash',
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelLarge
-                          ?.copyWith(fontWeight: FontWeight.bold),
+                  SizedBox(
+                    width: 60,
+                    child: Center(
+                      child: Text(
+                        'Cash',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelLarge
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 110),
-              ],
+                  const SizedBox(width: 110),
+                ],
+              ),
             ),
-          ),
-          const Divider(height: 1),
+            const Divider(height: 1),
+          ],
+        ),
+        rows: [
           if (txns.isEmpty && !_isSearchMode && !_isGlMode)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
@@ -1532,8 +1538,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                   style: const TextStyle(color: Colors.black54)),
             ),
           ...txns.map((t) => _buildTransactionRow(t, isMoneyOut)),
-          _buildAddSection(isMoneyOut),
         ],
+        footer: _buildAddSection(isMoneyOut),
       ),
     );
   }

@@ -30,6 +30,7 @@ import '../services/api_client.dart';
 import '../services/navigation_guard.dart';
 import '../services/permission_service.dart';
 import '../utils/asset_xlsx_parser.dart';
+import '../widgets/pinned_footer_table.dart';
 
 // ── Row editing model ─────────────────────────────────────────────────────────
 
@@ -1277,17 +1278,31 @@ class _AssetTableState extends State<_AssetTable> {
                 .where((r) => widget.sectionFilter!.contains(r.assetTypeCtrl.text))
                 .toList();
 
-    return SingleChildScrollView(
-      controller: _scrollController,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minWidth: _kTableMinWidth),
-          child: Column(
+    // Header and the add row (or the new asset being entered) stay put;
+    // only the asset rows scroll. The horizontal scroll wraps all three so
+    // the columns stay aligned.
+    final Widget? footer = widget.pendingRow != null
+        ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row
+              _buildEditPanel(context, widget.pendingRow!,
+                  key: 'pending', isPending: true),
+              const Divider(height: 1),
+            ],
+          )
+        : widget.canEdit
+            ? _buildAddLink(context)
+            : null;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: _kTableMinWidth),
+        child: PinnedFooterTable(
+          controller: _scrollController,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Container(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: Row(children: [
@@ -1303,28 +1318,20 @@ class _AssetTableState extends State<_AssetTable> {
                 ]),
               ),
               const Divider(height: 1),
-              // Data rows
-              ...filteredRows.expand((row) {
-                final key = row.id ?? 'new-${row.hashCode}';
-                final isEditing = _editing.contains(key);
-                return [
-                  _buildDataRow(context, row, key, isEditing),
-                  if (isEditing)
-                    _buildEditPanel(context, row, key: key),
-                  const Divider(height: 1),
-                ];
-              }),
-              // Pending new row
-              if (widget.pendingRow != null) ...[
-                _buildEditPanel(context, widget.pendingRow!,
-                    key: 'pending', isPending: true),
-                const Divider(height: 1),
-              ],
-              // Add link
-              if (widget.canEdit && widget.pendingRow == null)
-                _buildAddLink(context),
             ],
           ),
+          rows: [
+            ...filteredRows.expand((row) {
+              final key = row.id ?? 'new-${row.hashCode}';
+              final isEditing = _editing.contains(key);
+              return [
+                _buildDataRow(context, row, key, isEditing),
+                if (isEditing) _buildEditPanel(context, row, key: key),
+                const Divider(height: 1),
+              ];
+            }),
+          ],
+          footer: footer,
         ),
       ),
     );
