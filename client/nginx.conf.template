@@ -78,6 +78,18 @@ server {
         # further, past both features' needs, rather than kept at the
         # sync-o365-only value.
         proxy_read_timeout 180s;
+
+        # Monthly Report upload to SharePoint: the generated report (with
+        # bank statements rasterised into it) plus the statements themselves,
+        # base64-encoded in one JSON body — well past the 20m above. The
+        # server caps the decoded total at 75 MB (UploadToSharePointUseCase).
+        # Nested so it inherits the proxy_set_header/timeout settings above;
+        # proxy_pass is not inherited, so it is repeated with the matching
+        # path (the prefix /api/sharepoint/ is replaced by /sharepoint/).
+        location /api/sharepoint/ {
+            proxy_pass           http://${SERVER_INTERNAL_FQDN}/sharepoint/;
+            client_max_body_size 110m;
+        }
     }
 
     location / {

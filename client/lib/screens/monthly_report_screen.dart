@@ -17,12 +17,14 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
+import 'package:web/web.dart' as web;
 import '../auth/auth_state.dart';
 import '../models/bank_account_entry.dart';
 import '../models/budget_entry.dart';
@@ -31,14 +33,18 @@ import '../models/closing_bank_balance_entry.dart';
 import '../models/entity_details.dart';
 import '../models/general_ledger_entry.dart';
 import '../models/locked_month_entry.dart';
+import '../models/permission_page.dart';
 import '../models/pnl_data.dart';
 import '../models/transaction_entry.dart';
 import '../services/api_client.dart';
+import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
+import '../utils/sharepoint_paths.dart';
 import '../widgets/budget_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pnl_pdf_report.dart';
+import '../widgets/sharepoint_upload_dialog.dart';
 import '../widgets/transactions_pdf_report.dart';
 
 class MonthlyReportScreen extends StatefulWidget {
@@ -56,6 +62,14 @@ class _MonthSummary {
   _MonthSummary(this.month);
   int get netCents => incomeCents - outgoingsCents;
   int get totalBalanceCents => bankBalances.values.fold(0, (a, b) => a + b);
+}
+
+/// A generated Monthly Report PDF and the month it reports on.
+class _GeneratedReport {
+  final Uint8List bytes;
+  final int year;
+  final int month;
+  const _GeneratedReport(this.bytes, this.year, this.month);
 }
 
 class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
@@ -214,8 +228,9 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
       );
     }
 
+    _GeneratedReport? report;
     try {
-      await _generatePdfWithProgress(progressNotifier);
+      report = await _generatePdfWithProgress(progressNotifier);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -226,9 +241,60 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
       progressNotifier.dispose();
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
     }
+
+    if (report != null && mounted) {
+      await Printing.layoutPdf(
+        name: SharePointPaths.monthlyReportFileName(report.year, report.month),
+        onLayout: (_) async => report!.bytes,
+      );
+      // Uploading writes to SharePoint, so it needs write on this page.
+      if (mounted &&
+          context.read<PermissionService>().canWritePage(PermissionPage.reportsMonthly)) {
+        await _offerSharePointUpload(report);
+      }
+    }
   }
 
-  Future<void> _generatePdfWithProgress(ValueNotifier<String> progress) async {
+  /// Offers to upload the generated report and the attached bank statements
+  /// to `Treasurer/YYYY/Monthly Financial Reports/YYYY-MM <Month>` in the
+  /// club's SharePoint site, letting the user confirm the folder and rename
+  /// or leave out files first.
+  Future<void> _offerSharePointUpload(_GeneratedReport report) async {
+    final List<SharePointUploadCandidate> files = [
+      SharePointUploadCandidate(
+        defaultName: SharePointPaths.monthlyReportFileName(report.year, report.month),
+        description: 'Generated report',
+        bytes: report.bytes,
+      ),
+      for (final PlatformFile statement in _bankStatements)
+        if (statement.bytes != null)
+          SharePointUploadCandidate(
+            defaultName: statement.name,
+            description: 'Bank statement',
+            bytes: statement.bytes!,
+          ),
+    ];
+    final SharePointUploadOutcome? outcome = await SharePointUploadDialog.show(
+      context,
+      initialFolder: SharePointPaths.monthlyReportFolder(report.year, report.month),
+      files: files,
+    );
+    if (outcome == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Uploaded ${outcome.fileCount} '
+            'file${outcome.fileCount == 1 ? '' : 's'} to ${outcome.folder}'),
+        action: outcome.folderWebUrl.isEmpty
+            ? null
+            : SnackBarAction(
+                label: 'Open folder',
+                onPressed: () => web.window.open(outcome.folderWebUrl, '_blank'),
+              ),
+      ),
+    );
+  }
+
+  Future<_GeneratedReport> _generatePdfWithProgress(ValueNotifier<String> progress) async {
     // Re-fetch: this screen is a retained StatefulShellBranch (IndexedStack),
     // so data loaded in initState() can be stale by the time the report is
     // generated — e.g. a capex request executed on another screen earlier
@@ -454,9 +520,8 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
     }
 
     progress.value = 'Finalizing…';
-    await Printing.layoutPdf(
-      onLayout: (_) async => doc.save(enableEventLoopBalancing: true),
-    );
+    final Uint8List bytes = await doc.save(enableEventLoopBalancing: true);
+    return _GeneratedReport(bytes, reportYear, reportMonth);
   }
 
   Map<String, List<int>> _computeBudgetActuals(int year, int upToMonth) {

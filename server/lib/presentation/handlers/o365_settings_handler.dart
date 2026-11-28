@@ -86,6 +86,7 @@ class O365SettingsHandler {
         clientId: dto.clientId,
         certificatePfxBase64: dto.certificatePfxBase64,
         certificatePassword: dto.certificatePassword,
+        sharepointSiteUrl: dto.sharepointSiteUrl,
       );
       _auditChanges(request)?.set({
         'before': before != null ? _snapshot(before) : null,
@@ -163,6 +164,7 @@ class O365SettingsHandler {
   static Map<String, dynamic> _snapshot(O365SyncSettings s) => {
         'tenantId': s.tenantId,
         'clientId': s.clientId,
+        'sharepointSiteUrl': s.sharepointSiteUrl,
         'certificate': '***',
       };
 

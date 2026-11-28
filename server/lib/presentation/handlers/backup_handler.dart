@@ -216,7 +216,8 @@ class BackupHandler {
       final o365SyncSettings = await _queryRows('''
         SELECT entity_id, tenant_id, client_id, certificate_pfx,
                certificate_password, certificate_expires_at,
-               initial_sync_completed_at, created_at, updated_at
+               initial_sync_completed_at, sharepoint_site_url,
+               created_at, updated_at
         FROM o365_sync_settings WHERE entity_id = @entityId
       ''', {'entityId': entityId});
 
@@ -995,11 +996,12 @@ class BackupHandler {
               INSERT INTO o365_sync_settings
                 (entity_id, tenant_id, client_id, certificate_pfx,
                  certificate_password, certificate_expires_at,
-                 initial_sync_completed_at, created_at, updated_at)
+                 initial_sync_completed_at, sharepoint_site_url,
+                 created_at, updated_at)
               VALUES (
                 @e, @tid, @cid, @pfx,
                 @pw, @cexp::timestamptz,
-                @isc::timestamptz, @ca::timestamptz, @ua::timestamptz
+                @isc::timestamptz, @spurl, @ca::timestamptz, @ua::timestamptz
               )
             '''),
             parameters: {
@@ -1010,6 +1012,8 @@ class BackupHandler {
               'pw': r['certificate_password'] as String,
               'cexp': r['certificate_expires_at'],
               'isc': r['initial_sync_completed_at'],
+              // Absent from backups taken before migration 068.
+              'spurl': r['sharepoint_site_url'] as String?,
               'ca': r['created_at'] as String,
               'ua': r['updated_at'] as String,
             },

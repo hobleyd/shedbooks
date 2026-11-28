@@ -19,17 +19,21 @@
 ///
 /// [certificatePfxBase64] and [certificatePassword] are each optional —
 /// omit or send blank to keep the previously saved value unchanged.
+/// [sharepointSiteUrl] is omitted to keep the saved site, or sent blank to
+/// clear it.
 class SaveO365SyncSettingsRequest {
   final String tenantId;
   final String clientId;
   final String? certificatePfxBase64;
   final String? certificatePassword;
+  final String? sharepointSiteUrl;
 
   const SaveO365SyncSettingsRequest({
     required this.tenantId,
     required this.clientId,
     this.certificatePfxBase64,
     this.certificatePassword,
+    this.sharepointSiteUrl,
   });
 
   factory SaveO365SyncSettingsRequest.fromJson(Map<String, dynamic> json) {
@@ -37,6 +41,7 @@ class SaveO365SyncSettingsRequest {
     final clientId = json['clientId'];
     final certificatePfxBase64 = json['certificatePfxBase64'];
     final certificatePassword = json['certificatePassword'];
+    final sharepointSiteUrl = json['sharepointSiteUrl'];
 
     if (tenantId is! String) {
       throw const FormatException('tenantId must be a string');
@@ -50,12 +55,16 @@ class SaveO365SyncSettingsRequest {
     if (certificatePassword != null && certificatePassword is! String) {
       throw const FormatException('certificatePassword must be a string');
     }
+    if (sharepointSiteUrl != null && sharepointSiteUrl is! String) {
+      throw const FormatException('sharepointSiteUrl must be a string');
+    }
 
     return SaveO365SyncSettingsRequest(
       tenantId: tenantId,
       clientId: clientId,
       certificatePfxBase64: certificatePfxBase64 as String?,
       certificatePassword: certificatePassword as String?,
+      sharepointSiteUrl: sharepointSiteUrl as String?,
     );
   }
 }

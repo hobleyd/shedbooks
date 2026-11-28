@@ -56,6 +56,13 @@ class O365SyncSettings {
   /// this is non-null.
   final DateTime? initialSyncCompletedAt;
 
+  /// SharePoint site that monthly reports are uploaded to, e.g.
+  /// `https://club.sharepoint.com/sites/Club`. Null means SharePoint upload
+  /// is not configured. Uses the same certificate credentials as above —
+  /// the app registration needs Graph `Sites.Selected` (or
+  /// `Sites.ReadWrite.All`) with write access to this site.
+  final String? sharepointSiteUrl;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -67,6 +74,7 @@ class O365SyncSettings {
     required this.certificatePassword,
     this.certificateExpiresAt,
     this.initialSyncCompletedAt,
+    this.sharepointSiteUrl,
     required this.createdAt,
     required this.updatedAt,
   });

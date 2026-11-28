@@ -57,6 +57,7 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
   final _tenantIdController = TextEditingController();
   final _clientIdController = TextEditingController();
   final _certificatePasswordController = TextEditingController();
+  final _sharepointSiteUrlController = TextEditingController();
 
   Uint8List? _pickedPfxBytes;
   String? _pickedPfxFileName;
@@ -70,6 +71,7 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
     _tenantIdController.addListener(_onFieldChanged);
     _clientIdController.addListener(_onFieldChanged);
     _certificatePasswordController.addListener(_onFieldChanged);
+    _sharepointSiteUrlController.addListener(_onFieldChanged);
     _load();
   }
 
@@ -80,6 +82,7 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
     _tenantIdController.dispose();
     _clientIdController.dispose();
     _certificatePasswordController.dispose();
+    _sharepointSiteUrlController.dispose();
     super.dispose();
   }
 
@@ -116,6 +119,7 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
         _editing = false;
         _tenantIdController.text = settings.tenantId;
         _clientIdController.text = settings.clientId;
+        _sharepointSiteUrlController.text = settings.sharepointSiteUrl ?? '';
         _certificatePasswordController.text = '';
         _pickedPfxBytes = null;
         _pickedPfxFileName = null;
@@ -219,6 +223,8 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
             jsonDecode(res.body) as Map<String, dynamic>);
         setState(() {
           _saved = result.settings;
+          _sharepointSiteUrlController.text =
+              result.settings.sharepointSiteUrl ?? '';
           _editing = false;
           _certificatePasswordController.text = '';
           _pickedPfxBytes = null;
@@ -551,6 +557,8 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
         if (_pickedPfxBytes != null)
           'certificatePfxBase64': base64Encode(_pickedPfxBytes!),
         'certificatePassword': _certificatePasswordController.text.trim(),
+        // Blank clears it.
+        'sharepointSiteUrl': _sharepointSiteUrlController.text.trim(),
       });
 
       final res =
@@ -602,6 +610,7 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
     setState(() {
       _tenantIdController.text = _saved!.tenantId;
       _clientIdController.text = _saved!.clientId;
+      _sharepointSiteUrlController.text = _saved!.sharepointSiteUrl ?? '';
       _certificatePasswordController.text = '';
       _pickedPfxBytes = null;
       _pickedPfxFileName = null;
@@ -613,6 +622,7 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
     setState(() {
       _tenantIdController.text = _saved!.tenantId;
       _clientIdController.text = _saved!.clientId;
+      _sharepointSiteUrlController.text = _saved!.sharepointSiteUrl ?? '';
       _certificatePasswordController.text = '';
       _pickedPfxBytes = null;
       _pickedPfxFileName = null;
@@ -763,6 +773,25 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
           ),
           const SizedBox(height: 20),
           _buildCertificateRow(),
+          const SizedBox(height: 20),
+          _buildFieldRow(
+            label: 'SharePoint Site URL',
+            controller: _sharepointSiteUrlController,
+            keyboardType: TextInputType.url,
+            instructions:
+                'Optional. The SharePoint site generated Monthly Reports are '
+                'uploaded to, e.g. https://yourclub.sharepoint.com/sites/YourSite '
+                '(open the site and copy the address up to the site name). '
+                'Leave blank to turn SharePoint upload off.\n'
+                'The app registration also needs access to that site: Azure '
+                'Portal → App registrations → your app → API permissions → '
+                'Add a permission → Microsoft Graph → Application permissions '
+                '→ Sites.Selected → Add, then "Grant admin consent". Then, as '
+                'a SharePoint or Global Administrator, run '
+                'grant_sharepoint_site_access.ps1 -SiteUrl <this URL> -AppId '
+                '<Client ID> (in the server\'s scripts folder) once to give '
+                'the app write access to this one site.',
+          ),
         ],
       ),
     );

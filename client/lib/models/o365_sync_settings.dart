@@ -26,12 +26,16 @@ class O365SyncSettings {
   final bool autoSyncEnabled;
   final DateTime? certificateExpiresAt;
 
+  /// SharePoint site monthly reports are uploaded to; null when not set.
+  final String? sharepointSiteUrl;
+
   const O365SyncSettings({
     required this.tenantId,
     required this.clientId,
     required this.certificateConfigured,
     required this.autoSyncEnabled,
     this.certificateExpiresAt,
+    this.sharepointSiteUrl,
   });
 
   factory O365SyncSettings.fromJson(Map<String, dynamic> json) =>
@@ -43,5 +47,6 @@ class O365SyncSettings {
         certificateExpiresAt: json['certificateExpiresAt'] != null
             ? DateTime.parse(json['certificateExpiresAt'] as String)
             : null,
+        sharepointSiteUrl: json['sharepointSiteUrl'] as String?,
       );
 }

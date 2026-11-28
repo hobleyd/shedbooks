@@ -122,6 +122,14 @@ Which Wood Shop / Metal Shop equipment (Asset register Sections, matched case-in
 - **API**: `GET /members` returns `equipmentTraining[]` per member; `GET /members/training-equipment` lists the tickable equipment (under `/members`, not `/assets`, so it follows the Members page permission); `PUT /members/:id/equipment-training` takes the *complete* `assetIds[]` — new ticks get `trainedOn`, existing ones keep their original date, missing ones are soft-deleted.
 - **Legacy columns**: `members.woodworking_induction` / `metalworking_induction` are no longer editable in the UI but are still carried by CardDAV, import and backup. `PUT /members/:id` is a full replace, so the Members screen must keep passing them through unchanged (`_MemberRow.toRequestJson`).
 
+## Monthly Report → SharePoint Upload
+After **Generate** on the Monthly Report screen (and the print preview), `SharePointUploadDialog` offers to upload the report PDF plus the attached bank statements to `Treasurer/YYYY/Monthly Financial Reports/YYYY-MM <Month>` (`client/lib/utils/sharepoint_paths.dart`). The user must confirm the folder (re-checked against SharePoint after any edit) and can rename or leave out each file; same-named files are replaced and flagged first.
+
+- **Config**: `o365_sync_settings.sharepoint_site_url` (migration 068), edited on the O365 Sync admin page. A save with the field omitted keeps it; blank clears it.
+- **Server**: `GET /sharepoint/folder?path=` (Monthly Report read) and `POST /sharepoint/upload` (Monthly Report write, audited as `SHAREPOINT_UPLOAD`) → `GraphSharePointService` → `scripts/sharepoint_files.ps1`, using the O365 Sync certificate. 409 means not configured. Paths and names are validated by `SharePointPaths` (domain) — no `..`, PDFs only.
+- **Azure**: the O365 Sync app needs Graph application permission `Sites.Selected` (admin consent) plus a per-site write grant made once with `scripts/grant_sharepoint_site_access.ps1`.
+- **nginx**: `/api/sharepoint/` has its own `client_max_body_size 110m` (nested location in `client/nginx.conf.template`).
+
 ## PostgreSQL / Dart Package Notes
 - Use `Sql.named()` for parameterised queries. Cast JSONB parameters explicitly: `@param::jsonb`.
 - Pass JSONB as `jsonEncode(map)` in parameters; on read, handle both `Map` (already decoded) and `String` (decode manually).

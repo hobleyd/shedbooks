@@ -31,6 +31,7 @@ class O365SyncSettingsResponse {
   final bool certificateConfigured;
   final bool autoSyncEnabled;
   final String? certificateExpiresAt;
+  final String? sharepointSiteUrl;
 
   const O365SyncSettingsResponse({
     required this.tenantId,
@@ -38,6 +39,7 @@ class O365SyncSettingsResponse {
     required this.certificateConfigured,
     required this.autoSyncEnabled,
     this.certificateExpiresAt,
+    this.sharepointSiteUrl,
   });
 
   factory O365SyncSettingsResponse.fromEntity(O365SyncSettings e) =>
@@ -47,6 +49,7 @@ class O365SyncSettingsResponse {
         certificateConfigured: e.certificatePfxBase64.isNotEmpty,
         autoSyncEnabled: e.autoSyncEnabled,
         certificateExpiresAt: e.certificateExpiresAt?.toIso8601String(),
+        sharepointSiteUrl: e.sharepointSiteUrl,
       );
 
   Map<String, dynamic> toJson() => {
@@ -55,6 +58,7 @@ class O365SyncSettingsResponse {
         'certificateConfigured': certificateConfigured,
         'autoSyncEnabled': autoSyncEnabled,
         'certificateExpiresAt': certificateExpiresAt,
+        'sharepointSiteUrl': sharepointSiteUrl,
       };
 
   String toJsonString() => jsonEncode(toJson());

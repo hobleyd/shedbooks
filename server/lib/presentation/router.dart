@@ -38,6 +38,7 @@ import '../infrastructure/services/abn_lookup_service.dart';
 import '../infrastructure/services/exchange_online_mail_contact_sync_service.dart';
 import '../infrastructure/services/exchange_online_mailbox_service.dart';
 import '../infrastructure/services/graph_app_role_assignment_service.dart';
+import '../infrastructure/services/graph_sharepoint_service.dart';
 import '../infrastructure/services/openssl_certificate_generator.dart';
 import '../infrastructure/repositories/postgres_general_ledger_repository.dart';
 import '../infrastructure/repositories/postgres_contact_repository.dart';
@@ -160,6 +161,9 @@ import 'handlers/asset_handler.dart';
 import 'handlers/carddav_handler.dart';
 import 'handlers/member_handler.dart';
 import 'handlers/o365_settings_handler.dart';
+import 'handlers/sharepoint_handler.dart';
+import '../application/sharepoint/list_sharepoint_folder_use_case.dart';
+import '../application/sharepoint/upload_to_sharepoint_use_case.dart';
 import 'handlers/abn_lookup_handler.dart';
 import 'handlers/bank_reconciliation_handler.dart';
 import 'handlers/bank_imports_handler.dart';
@@ -372,6 +376,11 @@ Handler buildRouter({
     generateCertificate:
         GenerateO365CertificateUseCase(OpenSslCertificateGenerator()),
   );
+  final sharePointService = GraphSharePointService();
+  final sharePointHandler = SharePointHandler(
+    list: ListSharePointFolderUseCase(o365SettingsRepository, sharePointService),
+    upload: UploadToSharePointUseCase(o365SettingsRepository, sharePointService),
+  );
   // Auto-sync fires after every member create/update once the entity has
   // completed its first manual "sync to O365" run — see MemberO365AutoSync.
   final memberO365AutoSync = MemberO365AutoSync(
@@ -551,6 +560,8 @@ Handler buildRouter({
     ..mount('/admin',
         _authed(_adminRouter(backupHandler, auditHandler, usersHandler,
             o365SettingsHandler, rolePermissionRepository)))
+    ..mount('/sharepoint',
+        _authed(_sharePointRouter(sharePointHandler, rolePermissionRepository)))
     ..mount('/roles',
         _authed(_rolesRouter(rolesHandler, rolePermissionRepository)))
     ..mount('/api-key',
@@ -915,6 +926,15 @@ Router _capexRequestRouter(CapexRequestHandler h, IRolePermissionRepository perm
         (r) => h.handleDecide(r, id),
       )(req),
     );
+}
+
+// Uploading the monthly report to SharePoint is part of generating it, so it
+// follows the Monthly Report page's permission (write to upload).
+Router _sharePointRouter(SharePointHandler h, IRolePermissionRepository permissions) {
+  const page = PermissionPage.reportsMonthly;
+  return Router()
+    ..get('/folder', _page(permissions, page, PermissionAccess.read, h.handleListFolder))
+    ..post('/upload', _page(permissions, page, PermissionAccess.write, h.handleUpload));
 }
 
 // Contributors and administrators only — a personal CardDAV-sync credential,

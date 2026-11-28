@@ -132,6 +132,7 @@ String _action(String method, String path) {
   if (path.endsWith('/merge')) return 'MERGE';
   if (path.endsWith('/aba-sequences/next')) return 'ABA_EXPORT';
   if (path.endsWith('/mark-paid')) return 'MARK_PAID';
+  if (path.endsWith('/sharepoint/upload')) return 'SHAREPOINT_UPLOAD';
   return switch (method) {
     'POST' => 'CREATE',
     'PUT' => 'UPDATE',
@@ -159,6 +160,7 @@ const _tableMap = {
   'invoices': 'invoices',
   'api-key': 'user_api_keys',
   'roles': 'role_permissions',
+  'sharepoint': 'sharepoint',
 };
 
 String _tableName(String path) {
@@ -179,7 +181,7 @@ String? _recordId(String path) {
     'next-number', 'mark-paid', 'decision', 'generate', 'sync-o365',
     'generate-certificate', 'sections', 'available-licenses',
     'create-mailbox', 'executed-date', 'app-role', 'role', 'permissions',
-    'equipment-training', 'training-equipment',
+    'equipment-training', 'training-equipment', 'upload',
   };
   final last = parts.last;
   if (nonIdSegments.contains(last)) return null;

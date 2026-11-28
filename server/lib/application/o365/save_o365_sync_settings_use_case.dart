@@ -17,7 +17,9 @@
 
 import '../../domain/entities/o365_sync_settings.dart';
 import '../../domain/exceptions/o365_sync_exception.dart';
+import '../../domain/exceptions/sharepoint_exception.dart';
 import '../../domain/repositories/i_o365_sync_settings_repository.dart';
+import '../../domain/services/sharepoint_paths.dart';
 
 /// Creates or updates the O365 sync settings for an entity.
 class SaveO365SyncSettingsUseCase {
@@ -51,12 +53,17 @@ class SaveO365SyncSettingsUseCase {
   /// `IO365SyncSettingsRepository.markInitialSyncCompleted`, which is called
   /// by `SyncMembersToO365UseCase`.
   ///
+  /// [sharepointSiteUrl] is null to keep the previously saved site (used by
+  /// certificate generation, which doesn't carry it), blank to clear it, or
+  /// a `https://<tenant>.sharepoint.com/sites/<name>` URL to set it.
+  ///
   /// Throws [O365SyncValidationException] when [tenantId] or [clientId] are
   /// blank, [tenantId] looks like a bare GUID (the certificate-based
   /// connection requires the tenant's domain, not the Tenant ID/Directory
   /// ID GUID — a very easy mix-up since Entra ID's Overview page surfaces
   /// both), or no certificate/password is available (neither a new one nor
-  /// a previously saved one).
+  /// a previously saved one), or [sharepointSiteUrl] is not a SharePoint
+  /// site URL.
   Future<O365SyncSettings> execute({
     required String entityId,
     required String tenantId,
@@ -64,6 +71,7 @@ class SaveO365SyncSettingsUseCase {
     String? certificatePfxBase64,
     String? certificatePassword,
     DateTime? certificateExpiresAt,
+    String? sharepointSiteUrl,
   }) async {
     final trimmedTenantId = tenantId.trim();
     final trimmedClientId = clientId.trim();
@@ -102,6 +110,19 @@ class SaveO365SyncSettingsUseCase {
           'Certificate password must not be empty');
     }
 
+    final String? effectiveSiteUrl;
+    if (sharepointSiteUrl == null) {
+      effectiveSiteUrl = existing?.sharepointSiteUrl;
+    } else if (sharepointSiteUrl.trim().isEmpty) {
+      effectiveSiteUrl = null;
+    } else {
+      try {
+        effectiveSiteUrl = SharePointPaths.normaliseSiteUrl(sharepointSiteUrl);
+      } on SharePointValidationException catch (e) {
+        throw O365SyncValidationException(e.message);
+      }
+    }
+
     final now = DateTime.now().toUtc();
     return _repository.save(O365SyncSettings(
       entityId: entityId,
@@ -111,6 +132,7 @@ class SaveO365SyncSettingsUseCase {
       certificatePassword: effectivePassword,
       certificateExpiresAt: effectiveExpiresAt,
       initialSyncCompletedAt: existing?.initialSyncCompletedAt,
+      sharepointSiteUrl: effectiveSiteUrl,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     ));

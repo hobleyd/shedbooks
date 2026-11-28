@@ -36,7 +36,8 @@ class PostgresO365SyncSettingsRepository
   static const _columns = '''
     entity_id, tenant_id, client_id,
     certificate_pfx, certificate_password,
-    certificate_expires_at, initial_sync_completed_at, created_at, updated_at
+    certificate_expires_at, initial_sync_completed_at, sharepoint_site_url,
+    created_at, updated_at
   ''';
 
   @override
@@ -56,11 +57,13 @@ class PostgresO365SyncSettingsRepository
         INSERT INTO o365_sync_settings
           (entity_id, tenant_id, client_id,
            certificate_pfx, certificate_password,
-           certificate_expires_at, initial_sync_completed_at)
+           certificate_expires_at, initial_sync_completed_at,
+           sharepoint_site_url)
         VALUES
           (@entityId, @tenantId, @clientId,
            @certificatePfx, @certificatePassword,
-           @certificateExpiresAt, @initialSyncCompletedAt)
+           @certificateExpiresAt, @initialSyncCompletedAt,
+           @sharepointSiteUrl)
         ON CONFLICT (entity_id) DO UPDATE
           SET tenant_id                    = EXCLUDED.tenant_id,
               client_id                    = EXCLUDED.client_id,
@@ -68,6 +71,7 @@ class PostgresO365SyncSettingsRepository
               certificate_password         = EXCLUDED.certificate_password,
               certificate_expires_at       = EXCLUDED.certificate_expires_at,
               initial_sync_completed_at    = EXCLUDED.initial_sync_completed_at,
+              sharepoint_site_url          = EXCLUDED.sharepoint_site_url,
               updated_at                   = NOW()
         RETURNING $_columns
       '''),
@@ -79,6 +83,7 @@ class PostgresO365SyncSettingsRepository
         'certificatePassword': _enc.encrypt(settings.certificatePassword),
         'certificateExpiresAt': settings.certificateExpiresAt,
         'initialSyncCompletedAt': settings.initialSyncCompletedAt,
+        'sharepointSiteUrl': settings.sharepointSiteUrl,
       },
     );
     return _mapRow(result.first.toColumnMap());
@@ -104,6 +109,7 @@ class PostgresO365SyncSettingsRepository
         certificatePassword: _enc.decrypt(row['certificate_password'] as String),
         certificateExpiresAt: row['certificate_expires_at'] as DateTime?,
         initialSyncCompletedAt: row['initial_sync_completed_at'] as DateTime?,
+        sharepointSiteUrl: row['sharepoint_site_url'] as String?,
         createdAt: row['created_at'] as DateTime,
         updatedAt: row['updated_at'] as DateTime,
       );
