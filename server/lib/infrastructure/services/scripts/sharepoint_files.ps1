@@ -15,9 +15,10 @@
 
   That app registration must ADDITIONALLY be allowed to write to the site:
     * Recommended — Graph *application* permission `Sites.Selected` with
-      admin consent, then a per-site 'write' grant for the app. The grant
-      cannot be made in the Azure Portal UI; run grant_sharepoint_site_access.ps1
-      (in this folder) once as a SharePoint/Global Administrator.
+      admin consent, then a per-site 'write' grant for the app. Both are
+      done by the setup script downloaded from the O365 Sync page (or the
+      grant alone by grant_sharepoint_site_access.ps1 in this folder) —
+      the grant cannot be made in the Azure Portal UI.
     * Simpler but tenant-wide — Graph application permission
       `Sites.ReadWrite.All` with admin consent (no per-site grant needed).
 

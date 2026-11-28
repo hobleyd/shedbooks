@@ -290,10 +290,25 @@ class _O365SettingsScreenState extends State<O365SettingsScreen> {
   void _downloadSetupScript() {
     final tenantId = _tenantIdController.text.trim();
     final clientId = _clientIdController.text.trim();
+    // Optional: when blank the script skips the SharePoint site grant.
+    final sharepointSiteUrl = _sharepointSiteUrlController.text.trim();
     if (tenantId.isEmpty || clientId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Enter Tenant Domain and Client ID first'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (sharepointSiteUrl.isNotEmpty &&
+        !RegExp(r'^https://[a-z0-9-]+\.sharepoint\.com/(sites|teams)/[A-Za-z0-9._-]+/?$',
+                caseSensitive: false)
+            .hasMatch(sharepointSiteUrl)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('SharePoint Site URL must look like '
+              'https://yourclub.sharepoint.com/sites/YourSite'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -312,11 +327,11 @@ Write-Host "Found Enterprise Application Object ID: \$servicePrincipalObjectId"
 
     final signInNote = 'NOTE: this script signs you in multiple times, '
         'across two different\nsystems:\n'
-        '- Microsoft Graph (once) — to grant this app\'s Entra ID-level '
-        'authorizations\n(Exchange.ManageAsApp and the Exchange '
-        'Administrator role), and to look\nup the Enterprise Application '
-        'Object ID. Safe to run again — everything\nchecks first and skips '
-        'what\'s already granted.\n'
+        '- Microsoft Graph (once) — to grant this app\'s API permissions '
+        '(with admin\nconsent) and the Exchange Administrator role, to give '
+        'it write access to\nthe SharePoint site, and to look up the '
+        'Enterprise Application Object ID.\nSafe to run again — everything '
+        'checks first and skips what\'s already\ngranted.\n'
         '- Exchange Online (at least twice, a third time only if your '
         'account isn\'t\nyet a member of the Organization Management role '
         'group) — a session\'s RBAC\nrole scope is fixed at connect time, '
@@ -326,27 +341,28 @@ Write-Host "Found Enterprise Application Object ID: \$servicePrincipalObjectId"
 
     final script = '''
 <#
-Shedbooks O365 setup — one-off Exchange Online setup.
+Shedbooks O365 setup — one-off tenant setup for every Shedbooks server
+feature that uses this app registration.
 
 Run this once, as a Global Administrator, AFTER uploading
 shedbooks-o365-cert.cer to this app registration in the Azure Portal
 (App registrations -> (your app) -> Certificates & secrets ->
 Certificates -> Upload certificate).
 
-Grants the app registration permission to: create and update mail
-contacts in your Global Address List; manage the "Shed Members"
-distribution list; and create O365 mailbox accounts for members (the
-"Create O365 mailbox" admin action). Only needs to be run once per
-tenant — safe to re-run later if a future Shedbooks release adds another
-required role, since every grant here checks first and skips what's
-already assigned.
-
-NOTE: mailbox creation ALSO requires Microsoft Graph *application*
-permissions (Organization.Read.All, User.ReadWrite.All) granted with
-admin consent to this app registration — a separate step in Entra admin
-center -> App registrations -> (this app) -> API permissions, not
-covered by this script. Exchange RBAC (granted below) and Graph API
-permissions are independent grant systems.
+Grants the app registration everything the Shedbooks server needs:
+  - API permissions, with admin consent: Exchange.ManageAsApp (connect to
+    Exchange Online), and Microsoft Graph Organization.Read.All +
+    User.ReadWrite.All ("Create O365 mailbox"), AppRoleAssignment.ReadWrite.All
+    (granting Shedbooks roles from the Membership/Users screens) and
+    Sites.Selected (Monthly Report upload to SharePoint)
+  - the Exchange Administrator directory role
+  - 'write' access to the SharePoint site set on the O365 Sync page (only
+    that site — Sites.Selected grants no site access on its own)
+  - Exchange RBAC roles: create/update GAL mail contacts, manage the
+    "Shed Members" distribution list, create member mailboxes
+Safe to re-run at any time (e.g. after changing the SharePoint Site URL,
+or when a future Shedbooks release needs another grant): every step
+checks first and skips what's already in place.
 
 $signInNote
 #>
@@ -361,27 +377,30 @@ if (-not (Get-Module -ListAvailable Microsoft.Graph.Identity.DirectoryManagement
 }
 # Process scope keeps the token in memory — the default caches it in the
 # macOS keychain, which prompts for the keychain password on every read.
-Connect-MgGraph -Scopes "Application.Read.All","AppRoleAssignment.ReadWrite.All","RoleManagement.ReadWrite.Directory" -ContextScope Process -NoWelcome
+# Sites.FullControl.All is only used for the SharePoint site grant below.
+Connect-MgGraph -Scopes "Application.Read.All","AppRoleAssignment.ReadWrite.All","RoleManagement.ReadWrite.Directory","Sites.FullControl.All" -ContextScope Process -NoWelcome
 
 $objectIdLookup
-# Exchange.ManageAsApp lets this app's certificate-based connection to
-# Exchange Online PowerShell authenticate at all — separate from the
-# RBAC roles granted further down, which control what the app is allowed
-# to do once connected. Well-known first-party app ID
-# below is Microsoft's own "Office 365 Exchange Online" service
-# principal, the same in every tenant.
-\$exoServicePrincipal = Get-MgServicePrincipal -Filter "appId eq '00000002-0000-0ff1-ce00-000000000000'"
-\$manageAsAppRole = \$exoServicePrincipal.AppRoles | Where-Object { \$_.Value -eq "Exchange.ManageAsApp" }
-\$existingGrant = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId \$servicePrincipalObjectId |
-    Where-Object { \$_.AppRoleId -eq \$manageAsAppRole.Id -and \$_.ResourceId -eq \$exoServicePrincipal.Id }
-if (\$existingGrant) {
-    Write-Host "Exchange.ManageAsApp is already granted."
-} else {
+# Grants this app one application permission on another API, with admin
+# consent — an app role assignment on the resource's service principal is
+# exactly what "Grant admin consent" creates in the Azure Portal. (It shows
+# under API permissions -> "Other permissions granted".)
+function Grant-AppPermission {
+    param([string]\$ResourceAppId, [string]\$Permission, [string]\$Reason)
+    \$resource = Get-MgServicePrincipal -Filter "appId eq '\$ResourceAppId'"
+    \$appRole = \$resource.AppRoles | Where-Object { \$_.Value -eq \$Permission }
+    if (-not \$appRole) { throw "\$Permission is not an application permission of \$(\$resource.DisplayName)" }
+    \$existing = Get-MgServicePrincipalAppRoleAssignment -ServicePrincipalId \$servicePrincipalObjectId -All |
+        Where-Object { \$_.AppRoleId -eq \$appRole.Id -and \$_.ResourceId -eq \$resource.Id }
+    if (\$existing) {
+        Write-Host "\$Permission is already granted (\$Reason)."
+        return
+    }
     try {
         New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId \$servicePrincipalObjectId `
-            -PrincipalId \$servicePrincipalObjectId -ResourceId \$exoServicePrincipal.Id `
-            -AppRoleId \$manageAsAppRole.Id | Out-Null
-        Write-Host "Granted Exchange.ManageAsApp with admin consent."
+            -PrincipalId \$servicePrincipalObjectId -ResourceId \$resource.Id `
+            -AppRoleId \$appRole.Id | Out-Null
+        Write-Host "Granted \$Permission with admin consent (\$Reason)."
     } catch {
         # Graph's read of existing app role assignments can lag behind a
         # write that already succeeded (this run or an earlier one) — the
@@ -389,11 +408,50 @@ if (\$existingGrant) {
         # the write then correctly rejects the duplicate. Treat that
         # specific error as success rather than aborting the script here.
         if (\$_.Exception.Message -like "*already exist*") {
-            Write-Host "Exchange.ManageAsApp was already granted (detected on write, not on the earlier read)."
+            Write-Host "\$Permission was already granted (detected on write, not on the earlier read)."
         } else {
             throw
         }
     }
+}
+
+# Well-known first-party app IDs, the same in every tenant.
+\$exchangeOnlineAppId = '00000002-0000-0ff1-ce00-000000000000'
+\$microsoftGraphAppId = '00000003-0000-0000-c000-000000000000'
+
+# Exchange.ManageAsApp lets this app's certificate-based connection to
+# Exchange Online PowerShell authenticate at all — separate from the RBAC
+# roles granted further down, which control what the app is allowed to do
+# once connected.
+Grant-AppPermission \$exchangeOnlineAppId 'Exchange.ManageAsApp' 'connect to Exchange Online'
+Grant-AppPermission \$microsoftGraphAppId 'Organization.Read.All' 'Create O365 mailbox: list licenses'
+Grant-AppPermission \$microsoftGraphAppId 'User.ReadWrite.All' 'Create O365 mailbox: create the user'
+# Broad: lets the holder assign ANY app role in the tenant — see
+# manage_app_role_assignment.ps1's header.
+Grant-AppPermission \$microsoftGraphAppId 'AppRoleAssignment.ReadWrite.All' 'grant Shedbooks roles from the Membership/Users screens'
+Grant-AppPermission \$microsoftGraphAppId 'Sites.Selected' 'Monthly Report upload to SharePoint'
+
+# Sites.Selected grants access to no site until each one is granted
+# explicitly — this gives the app 'write' on the club's site only.
+\$sharepointSiteUrl = '$sharepointSiteUrl'
+if (\$sharepointSiteUrl) {
+    \$siteUri = [Uri]\$sharepointSiteUrl.TrimEnd('/')
+    \$site = Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/sites/\$(\$siteUri.Host):\$(\$siteUri.AbsolutePath)?`\$select=id,displayName"
+    \$sitePermissions = (Invoke-MgGraphRequest -Method GET -Uri "https://graph.microsoft.com/v1.0/sites/\$(\$site.id)/permissions").value |
+        Where-Object { \$_.grantedToIdentitiesV2.application.id -contains "$clientId" -or \$_.grantedToIdentities.application.id -contains "$clientId" }
+    if (\$sitePermissions) {
+        Write-Host "SharePoint site '\$(\$site.displayName)' already grants this app: \$(\$sitePermissions.roles -join ', ')."
+    } else {
+        \$siteGrant = @{
+            roles               = @('write')
+            grantedToIdentities = @(@{ application = @{ id = "$clientId"; displayName = 'Shedbooks O365 Sync' } })
+        } | ConvertTo-Json -Depth 5
+        Invoke-MgGraphRequest -Method POST -Uri "https://graph.microsoft.com/v1.0/sites/\$(\$site.id)/permissions" `
+            -Body \$siteGrant -ContentType 'application/json' | Out-Null
+        Write-Host "Granted this app 'write' on SharePoint site '\$(\$site.displayName)'."
+    }
+} else {
+    Write-Host "No SharePoint Site URL set on the O365 Sync page — skipping the SharePoint site grant. Set it, download this script again and re-run it to turn on Monthly Report uploads."
 }
 
 # Exchange Administrator directory role — the other half of what lets
@@ -774,8 +832,6 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
                 'Online connection by hand.',
           ),
           const SizedBox(height: 20),
-          _buildCertificateRow(),
-          const SizedBox(height: 20),
           _buildFieldRow(
             label: 'SharePoint Site URL',
             controller: _sharepointSiteUrlController,
@@ -784,16 +840,13 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
                 'Optional. The SharePoint site generated Monthly Reports are '
                 'uploaded to, e.g. https://yourclub.sharepoint.com/sites/YourSite '
                 '(open the site and copy the address up to the site name). '
-                'Leave blank to turn SharePoint upload off.\n'
-                'The app registration also needs access to that site: Azure '
-                'Portal → App registrations → your app → API permissions → '
-                'Add a permission → Microsoft Graph → Application permissions '
-                '→ Sites.Selected → Add, then "Grant admin consent". Then, as '
-                'a SharePoint or Global Administrator, run '
-                'grant_sharepoint_site_access.ps1 -SiteUrl <this URL> -AppId '
-                '<Client ID> (in the server\'s scripts folder) once to give '
-                'the app write access to this one site.',
+                'Leave blank to turn SharePoint upload off. The setup script '
+                'below gives the app write access to this site only — if you '
+                'set or change it later, download the script again and '
+                're-run it.',
           ),
+          const SizedBox(height: 20),
+          _buildCertificateRow(),
         ],
       ),
     );
@@ -908,32 +961,20 @@ Write-Host "Setup complete. $clientId can now create/update GAL mail contacts, m
                 '1. Upload that .cer to Azure Portal → App registrations '
                 '→ your app → Certificates & secrets → Certificates → '
                 'Upload certificate.\n'
-                '2. Download the setup script below and, as a Global '
-                'Administrator, run it (cannot be done from the Azure '
-                'Portal UI) — it grants this app permission to create '
-                'and update GAL mail contacts, manage the "Shed Members" '
-                'distribution list, and create O365 mailboxes for '
-                'members, looking up its Enterprise Application Object '
-                'ID itself.\n'
-                '3. Azure Portal → App registrations → your app → API '
-                'permissions → Add a permission → APIs my organization '
-                'uses → Office 365 Exchange Online → Application '
-                'permissions → Exchange.ManageAsApp → Add, then click '
-                '"Grant admin consent" (adding it alone isn\'t enough — '
-                'it must show as Granted).\n'
-                '4. Microsoft Entra ID → Roles and administrators → '
-                'Exchange Administrator → Add assignments → search for '
-                'this app by name → Assign. This is separate from step 2 '
-                '— step 2 lets the app manage mail contacts once '
-                'connected, this lets it connect at all. Without both, '
-                'syncing fails with "UnAuthorized".\n'
-                '5. Only needed for "Create O365 mailbox": Azure Portal → '
-                'App registrations → your app → API permissions → Add a '
-                'permission → Microsoft Graph → Application permissions → '
-                'add Organization.Read.All and User.ReadWrite.All → Add, '
-                'then "Grant admin consent". This is unrelated to steps '
-                '3-4 — Exchange RBAC (granted by the script) and Microsoft '
-                'Graph API permissions are independent grant systems.',
+                '2. Download the setup script below and run it in '
+                'PowerShell (pwsh) as a Global Administrator. It does all '
+                'the remaining tenant setup, looking up the app\'s '
+                'Enterprise Application Object ID itself:\n'
+                '   • API permissions with admin consent — '
+                'Exchange.ManageAsApp, and Microsoft Graph '
+                'Organization.Read.All, User.ReadWrite.All, '
+                'AppRoleAssignment.ReadWrite.All and Sites.Selected\n'
+                '   • the Exchange Administrator role\n'
+                '   • write access to the SharePoint Site URL above, if set\n'
+                '   • Exchange permissions to manage GAL mail contacts, the '
+                '"Shed Members" distribution list and member mailboxes\n'
+                'It\'s safe to run again at any time — every step checks '
+                'first and skips what\'s already in place.',
                 style: TextStyle(fontSize: 13, color: Colors.black54),
               ),
               const SizedBox(height: 8),

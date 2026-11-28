@@ -4,6 +4,10 @@
   SharePoint site (for Monthly Report uploads), via Sites.Selected.
 
 .DESCRIPTION
+  The setup script downloaded from Shedbooks' O365 Sync page already does
+  both steps below (when a SharePoint Site URL is set there) — this script
+  is only for granting the site on its own, e.g. after switching sites.
+
   Run this once, by hand, as a SharePoint Administrator or Global
   Administrator — NOT by the server. It is the per-site half of the
   `Sites.Selected` permission model used by sharepoint_files.ps1:
