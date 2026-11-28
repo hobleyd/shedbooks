@@ -28,6 +28,7 @@ import '../models/transaction_entry.dart';
 import '../services/api_client.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/cashflow_manager_parser.dart';
+import '../utils/import_dedupe.dart';
 
 /// Auto-created (find-or-create) contact used for every transaction created
 /// by this importer. CashFlow Manager's narrative text mixes payer/payee
@@ -297,7 +298,7 @@ class _ImportCashflowManagerScreenState
       setState(() => _saveStatus = 'Checking for duplicates…');
       final txRes = await client.get('/transactions');
       if (!mounted) return;
-      final existing = <String>{};
+      final existing = <String>[];
       if (txRes.statusCode == 200) {
         final txns = (jsonDecode(txRes.body) as List)
             .map((e) => TransactionEntry.fromJson(e as Map<String, dynamic>));
@@ -307,26 +308,30 @@ class _ImportCashflowManagerScreenState
         }
       }
 
+      String rowFingerprint(CashflowManagerRow row) {
+        final gl = _glFor(row)!;
+        final type = gl.direction == GlDirection.moneyOut ? 'debit' : 'credit';
+        return _fingerprint(row.date, contactId, gl.id, type,
+            _receiptNumberFor(row), row.amountCents);
+      }
+
+      // Counted, not set-based: two genuine look-alike lines in the file
+      // must both import, and a re-run must only add what's missing.
+      final split = splitOutExisting(toImport, rowFingerprint, existing);
+      final pending = split.toImport;
+      final int duplicates = split.duplicates;
       int saved = 0;
-      int duplicates = 0;
       int failed = 0;
 
-      for (int i = 0; i < toImport.length; i++) {
+      for (int i = 0; i < pending.length; i++) {
         if (!mounted) return;
         setState(() =>
-            _saveStatus = 'Saving transactions… ${i + 1}/${toImport.length}');
+            _saveStatus = 'Saving transactions… ${i + 1}/${pending.length}');
 
-        final row = toImport[i];
+        final row = pending[i];
         final gl = _glFor(row)!;
         final type = gl.direction == GlDirection.moneyOut ? 'debit' : 'credit';
         final receipt = _receiptNumberFor(row);
-
-        final fingerprint = _fingerprint(
-            row.date, contactId, gl.id, type, receipt, row.amountCents);
-        if (existing.contains(fingerprint)) {
-          duplicates++;
-          continue;
-        }
 
         final body = jsonEncode({
           'contactId': contactId,
@@ -342,7 +347,6 @@ class _ImportCashflowManagerScreenState
         final res = await client.post('/transactions', body);
         if (!mounted) return;
         if (res.statusCode == 201) {
-          existing.add(fingerprint);
           saved++;
         } else {
           failed++;
