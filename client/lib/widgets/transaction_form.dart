@@ -451,8 +451,8 @@ class TransactionFormState extends State<TransactionForm> {
     if (_selectedBankAccountId == null) return 'Please select an account';
     final amount = _parseAmount(_amountController.text);
     if (_extraLines.isNotEmpty && amount != null && amount <= 0) {
-      return 'The split lines use up the whole payment or more — '
-          'nothing is left on the first line';
+      return 'The other GL lines use up the whole payment or more — '
+          'nothing is left on GL line 1';
     }
     if (amount == null || amount <= 0)
       return 'Amount must be greater than zero';
@@ -460,7 +460,7 @@ class TransactionFormState extends State<TransactionForm> {
     if (gst == null || gst < 0) return 'GST amount must be zero or more';
     for (int i = 0; i < _extraLines.length; i++) {
       final _LineFields line = _extraLines[i];
-      final String label = 'Split line ${i + 2}';
+      final String label = _splitLineLabel(i + 1);
       if (line.gl == null) {
         return '$label: please select a general ledger account';
       }
@@ -1035,8 +1035,10 @@ class TransactionFormState extends State<TransactionForm> {
           child: GlAccountDropdown(
             allEntries: widget.glEntries,
             value: _selectedGl,
-            decoration:
-                decoration.copyWith(labelText: 'General Ledger Account'),
+            decoration: decoration.copyWith(
+                labelText: _extraLines.isEmpty
+                    ? 'General Ledger Account'
+                    : _splitLineLabel(0)),
             directionFilter: _selectedDirection,
             onChanged: widget.isSaving ? null : _onGlChangedFull,
           ),
@@ -1307,6 +1309,16 @@ class TransactionFormState extends State<TransactionForm> {
 
   // ── Split across GL codes (Money-Out) ──────────────────────────────────────
 
+  /// Shown once a payment is split, because the first line's GL field is
+  /// easily mistaken for an "overall" code with the split lines beneath it.
+  static const String _splitExplanation =
+      'Each GL line is its own share of this payment, starting with GL line 1 '
+      'above. There is no overall GL code — don\'t add a line for a parent '
+      'account.';
+
+  /// Label of split line [index] (0 = the form's own GL field).
+  static String _splitLineLabel(int index) => 'GL line ${index + 1}';
+
   /// The additional general ledger lines of a split payment, the button that
   /// adds one, and — once there is more than one line — the payment total.
   /// The first line is the form's ordinary GL / Description / amount fields.
@@ -1314,6 +1326,24 @@ class TransactionFormState extends State<TransactionForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_extraLines.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline,
+                    size: 14, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text(
+                    _splitExplanation,
+                    key: ValueKey('split-explanation'),
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ),
+              ],
+            ),
+          ),
         for (final _LineFields line in _extraLines) _buildSplitLineRow(line),
         Padding(
           padding: const EdgeInsets.only(top: 4),
@@ -1418,7 +1448,8 @@ class TransactionFormState extends State<TransactionForm> {
               child: _stretch(GlAccountDropdown(
                 allEntries: widget.glEntries,
                 value: line.gl,
-                decoration: dec.copyWith(labelText: 'GL Account'),
+                decoration: dec.copyWith(
+                    labelText: _splitLineLabel(_extraLines.indexOf(line) + 1)),
                 directionFilter: GlDirection.moneyOut,
                 compact: true,
                 onChanged: widget.isSaving
@@ -1528,7 +1559,10 @@ class TransactionFormState extends State<TransactionForm> {
                   child: _stretch(GlAccountDropdown(
                     allEntries: widget.glEntries,
                     value: _selectedGl,
-                    decoration: dec.copyWith(labelText: 'GL Account'),
+                    decoration: dec.copyWith(
+                        labelText: _extraLines.isEmpty
+                            ? 'GL Account'
+                            : _splitLineLabel(0)),
                     directionFilter:
                         isMoneyOut ? GlDirection.moneyOut : GlDirection.moneyIn,
                     compact: true,

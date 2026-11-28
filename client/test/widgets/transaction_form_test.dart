@@ -331,7 +331,7 @@ void main() {
       expect(find.text('Add GL line'), findsOneWidget);
       expect(saved, isNull);
       expect(
-        find.text('Split line 2: please select a general ledger account'),
+        find.text('GL line 2: please select a general ledger account'),
         findsOneWidget,
       );
     });
@@ -403,7 +403,7 @@ void main() {
 
       // Assert
       expect(saved, isNull);
-      expect(find.textContaining('nothing is left on the first line'), findsOneWidget);
+      expect(find.textContaining('nothing is left on GL line 1'), findsOneWidget);
     });
 
     testWidgets('removing the extra line turns the split back into one line',
@@ -424,6 +424,45 @@ void main() {
       expect(saved!.isSplit, isFalse);
       expect(saved!.lines.single.gl.id, 'gl1');
       expect(saved!.amountCents + saved!.gstCents, 16000);
+    });
+
+    testWidgets(
+        'once split, every GL field is numbered and the form explains there '
+        'is no overall code', (tester) async {
+      // Arrange
+      await tester.pumpWidget(_splitHarness(onSave: (_) {}));
+      await tester.pumpAndSettle();
+      expect(find.text('GL line 1'), findsNothing);
+      expect(find.byKey(const ValueKey('split-explanation')), findsNothing);
+
+      // Act
+      await tester.tap(find.text('Split across GL codes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add GL line'));
+      await tester.pumpAndSettle();
+
+      // Assert
+      expect(find.text('GL line 1'), findsOneWidget);
+      expect(find.text('GL line 2'), findsOneWidget);
+      expect(find.text('GL line 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('split-explanation')), findsOneWidget);
+    });
+
+    testWidgets('removing the last extra line restores the plain GL label',
+        (tester) async {
+      // Arrange
+      await tester.pumpWidget(
+          _splitHarness(splitLines: [secondLine], onSave: (_) {}));
+      await tester.pumpAndSettle();
+      expect(find.text('GL line 1'), findsOneWidget);
+
+      // Act
+      await tester.tap(find.byTooltip('Remove this GL line'));
+      await tester.pumpAndSettle();
+
+      // Assert
+      expect(find.text('GL line 1'), findsNothing);
+      expect(find.byKey(const ValueKey('split-explanation')), findsNothing);
     });
 
     testWidgets('Money-In offers no split option', (tester) async {
