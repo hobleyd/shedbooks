@@ -152,6 +152,11 @@ class BackupHandler {
         FROM budget_gl_mappings WHERE entity_id = @entityId
       ''', {'entityId': entityId});
 
+      final cashflowManagerGlMappings = await _queryRows('''
+        SELECT id::text, external_code, general_ledger_id::text
+        FROM cashflow_manager_gl_mappings WHERE entity_id = @entityId
+      ''', {'entityId': entityId});
+
       final invoices = await _queryRows('''
         SELECT id::text, entity_id, invoice_number, invoice_date,
                contact_id::text, total_amount_cents, total_gst_cents,
@@ -258,6 +263,7 @@ class BackupHandler {
         'budgets': budgets,
         'budget_lines': budgetLines,
         'budget_gl_mappings': budgetGlMappings,
+        'cashflow_manager_gl_mappings': cashflowManagerGlMappings,
         'invoices': invoices,
         'invoice_line_items': invoiceLineItems,
         'members': members,
@@ -342,6 +348,7 @@ class BackupHandler {
         // ── Delete existing entity data in reverse FK order ────────────────
         await _del(tx, 'audit_log', entityId);
         await _del(tx, 'budget_gl_mappings', entityId);
+        await _del(tx, 'cashflow_manager_gl_mappings', entityId);
         await _del(tx, 'budgets', entityId); // cascades to budget_lines
         await _del(tx, 'transactions', entityId);
         await _del(tx, 'invoices', entityId); // cascades to invoice_line_items
@@ -803,6 +810,23 @@ class BackupHandler {
               'e': entityId,
               'code': r['external_code'] as String,
               'name': (r['external_name'] as String?) ?? '',
+              'glid': r['general_ledger_id'] as String,
+            },
+          );
+        }
+
+        // Absent from backups taken before migration 070.
+        for (final r in _rows(backup, 'cashflow_manager_gl_mappings')) {
+          await tx.execute(
+            Sql.named('''
+              INSERT INTO cashflow_manager_gl_mappings
+                (id, entity_id, external_code, general_ledger_id)
+              VALUES (@id::uuid, @e, @code, @glid::uuid)
+            '''),
+            parameters: {
+              'id': r['id'] as String,
+              'e': entityId,
+              'code': r['external_code'] as String,
               'glid': r['general_ledger_id'] as String,
             },
           );

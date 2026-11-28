@@ -19,6 +19,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../models/contact_entry.dart';
@@ -35,17 +36,17 @@ import '../utils/cashflow_manager_parser.dart';
 /// can be reassigned individually afterwards via the normal edit flow.
 const _importContactName = 'CashFlow Manager Import';
 
-/// A code needing user attention: either never seen before, or seen but
-/// only fuzzy-matched below the auto-accept confidence threshold.
+/// One code in the "Confirm GL Codes" dialog, with the user's current pick.
 class _UnresolvedCode {
   final String code;
   final String sampleName;
   final int occurrences;
   final int totalGrossCents;
+  final CfmMappingSource source;
 
-  /// Best-effort direction from the export's own columns (see
-  /// [CashflowManagerRow.guessedDirection]). Filters the GL dropdown, but
-  /// stays user-editable in the dialog in case the guess is wrong.
+  /// Filters the GL dropdown: the saved account's direction, else the
+  /// export's guess (see [CashflowManagerRow.guessedDirection]). Stays
+  /// user-editable in case it's wrong.
   GlDirection direction;
   String? selectedGlId;
 
@@ -54,17 +55,18 @@ class _UnresolvedCode {
     required this.sampleName,
     required this.occurrences,
     required this.totalGrossCents,
+    required this.source,
     required this.direction,
     this.selectedGlId,
   });
 }
 
 /// Full-page import flow for a CashFlow Manager "Transaction Listing" CSV
-/// export. GL codes/descriptions embedded in the export are matched to this
-/// entity's chart of accounts; codes that can't be matched confidently are
-/// prompted for once and the choice is kept in [ReferenceDataCache] for the
-/// rest of the session so re-importing the same or an updated file does not
-/// re-prompt for codes already resolved.
+/// export. Every CashFlow Manager code in the file is shown in a "Confirm GL
+/// Codes" dialog with its proposed account — the entity's saved mapping
+/// (`GET /transactions/cfm-gl-mappings`) where one exists, otherwise a fuzzy
+/// guess on the account name — and the confirmed choices are saved back, so
+/// later imports start from them.
 class ImportCashflowManagerScreen extends StatefulWidget {
   const ImportCashflowManagerScreen({super.key});
 
@@ -82,6 +84,15 @@ class _ImportCashflowManagerScreenState
   List<CashflowManagerRow> _rows = [];
   bool _matching = false;
 
+  /// Saved code → GL id mappings for this entity.
+  Map<String, String> _saved = {};
+
+  /// Mapping key (see [cfmMappingKey]) → GL id confirmed for the current file.
+  Map<String, String> _mapping = {};
+
+  /// Codes in the current file that need per-name keys ([cfmMultiNameCodes]).
+  Set<String> _multiNameCodes = {};
+
   bool _saving = false;
   String? _saveStatus;
 
@@ -98,11 +109,24 @@ class _ImportCashflowManagerScreenState
     });
     try {
       final cache = context.read<ReferenceDataCache>();
-      await Future.wait([
+      final results = await Future.wait([
         cache.ensureGlLoaded(),
         cache.ensureContactsLoaded(),
+        context.read<ApiClient>().get('/transactions/cfm-gl-mappings'),
       ]);
       if (!mounted) return;
+      final savedRes = results[2] as http.Response;
+      if (savedRes.statusCode != 200) {
+        setState(() {
+          _loadError = 'Failed to load saved GL code mappings (${savedRes.statusCode})';
+          _loading = false;
+        });
+        return;
+      }
+      _saved = {
+        for (final m in (jsonDecode(savedRes.body) as List).cast<Map<String, dynamic>>())
+          m['externalCode'] as String: m['generalLedgerId'] as String,
+      };
       if (cache.glStatus == LoadStatus.error) {
         setState(() {
           _loadError = cache.glError ?? 'Failed to load GL accounts';
@@ -151,90 +175,78 @@ class _ImportCashflowManagerScreenState
     setState(() {
       _fileName = file.name;
       _rows = rows;
+      _mapping = {};
+      _multiNameCodes = cfmMultiNameCodes(rows);
     });
     await _matchAndMaybePrompt();
   }
 
   // ── GL matching ──────────────────────────────────────────────────────────────
 
-  /// Resolves every unique GL code in [_rows] against the session mapping
-  /// cache and fuzzy description matching, prompting the user once per code
-  /// that isn't already resolved and can't be matched with confidence.
+  /// Shows every distinct code in [_rows] with its proposed account (see
+  /// [proposeCfmMappings]) for the user to confirm or change, then saves the
+  /// confirmed choices for this entity. Codes left on "skip" aren't imported.
   Future<void> _matchAndMaybePrompt() async {
     final cache = context.read<ReferenceDataCache>();
     final glEntries = cache.glEntries;
-    final sessionMap = cache.cashflowManagerGlMappings;
+    final Map<String, GeneralLedgerEntry> byId = {for (final g in glEntries) g.id: g};
 
-    final unresolved = <String, _UnresolvedCode>{};
-
-    for (final row in _rows) {
-      if (sessionMap.containsKey(row.externalCode)) continue;
-      if (unresolved.containsKey(row.externalCode)) {
-        final existing = unresolved[row.externalCode]!;
-        unresolved[row.externalCode] = _UnresolvedCode(
-          code: existing.code,
-          sampleName: existing.sampleName,
-          occurrences: existing.occurrences + 1,
-          totalGrossCents: existing.totalGrossCents + row.grossCents,
-          direction: existing.direction,
-          selectedGlId: existing.selectedGlId,
-        );
-        continue;
-      }
-
-      final match = fuzzyMatchGlAccount(row.externalName, glEntries,
-          direction: row.guessedDirection);
-      if (match.isConfident && match.glId != null) {
-        cache.setCashflowManagerGlMapping(row.externalCode, match.glId!);
-        continue;
-      }
-
-      unresolved[row.externalCode] = _UnresolvedCode(
-        code: row.externalCode,
-        sampleName: row.externalName,
-        occurrences: 1,
-        totalGrossCents: row.grossCents,
-        direction: row.guessedDirection,
-        selectedGlId: match.glId,
-      );
-    }
-
-    if (unresolved.isNotEmpty) {
-      setState(() => _matching = true);
-      final resolved = await showDialog<Map<String, String?>>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _GlMappingDialog(
-          codes: unresolved.values.toList()
-            ..sort((a, b) => a.code.compareTo(b.code)),
-          glEntries: glEntries,
+    final codes = [
+      for (final p in proposeCfmMappings(_rows, _saved, glEntries))
+        _UnresolvedCode(
+          code: p.code,
+          sampleName: p.sampleName,
+          occurrences: p.occurrences,
+          totalGrossCents: p.totalGrossCents,
+          source: p.source,
+          direction: byId[p.glId]?.direction ?? p.guessedDirection,
+          selectedGlId: p.glId,
         ),
-      );
-      if (!mounted) return;
-      if (resolved != null) {
-        for (final entry in resolved.entries) {
-          if (entry.value != null) {
-            cache.setCashflowManagerGlMapping(entry.key, entry.value!);
-          }
-        }
-      }
+    ];
+
+    setState(() => _matching = true);
+    final resolved = await showDialog<Map<String, String?>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _GlMappingDialog(codes: codes, glEntries: glEntries),
+    );
+    if (!mounted) return;
+    if (resolved == null) {
       setState(() => _matching = false);
-    } else {
-      setState(() {});
+      return;
     }
+
+    final Map<String, String> confirmed = {
+      for (final e in resolved.entries)
+        if (e.value != null) e.key: e.value!,
+    };
+    final changed = [
+      for (final e in confirmed.entries)
+        if (_saved[e.key] != e.value)
+          {'externalCode': e.key, 'generalLedgerId': e.value},
+    ];
+    if (changed.isNotEmpty) {
+      final res = await context
+          .read<ApiClient>()
+          .put('/transactions/cfm-gl-mappings', jsonEncode(changed));
+      if (!mounted) return;
+      if (res.statusCode == 200) {
+        _saved = {..._saved, for (final c in changed) c['externalCode']!: c['generalLedgerId']!};
+      } else {
+        _showSnackbar('Could not save the GL code mappings (${res.statusCode}) — '
+            'they apply to this import only.');
+      }
+    }
+    setState(() {
+      _mapping = confirmed;
+      _matching = false;
+    });
   }
 
   // ── Computed ──────────────────────────────────────────────────────────────────
 
-  // Rebuilds of this screen are already driven by explicit setState() calls
-  // after the cache is mutated (see _matchAndMaybePrompt), so this reads
-  // rather than watches — it's also called from _save(), outside of build,
-  // where context.watch would throw.
-  Map<String, String> get _codeToGl =>
-      context.read<ReferenceDataCache>().cashflowManagerGlMappings;
-
   GeneralLedgerEntry? _glFor(CashflowManagerRow row) {
-    final glId = _codeToGl[row.externalCode];
+    final glId = _mapping[cfmMappingKey(row, _multiNameCodes)];
     if (glId == null) return null;
     final entries = context.read<ReferenceDataCache>().glEntries;
     for (final g in entries) {
@@ -717,12 +729,14 @@ class _GlMappingDialogState extends State<_GlMappingDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Match GL Codes', style: Theme.of(context).textTheme.titleLarge),
+              Text('Confirm GL Codes', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 4),
               Text(
-                "These codes from the CashFlow Manager export couldn't be matched "
-                'confidently to an account in this system. Choose an account for '
-                'each — the choice is remembered for the rest of this session.',
+                'Check the account each CashFlow Manager code imports into. '
+                '"Saved" is this organisation\'s saved choice; "Suggested" is a '
+                'guess from the account name — check those carefully. Your '
+                'choices are saved for future imports. Codes left on "skip" '
+                'are not imported.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -732,6 +746,9 @@ class _GlMappingDialogState extends State<_GlMappingDialog> {
                 SizedBox(width: 70, child: Text('Count',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
                 SizedBox(width: 60, child: Text('Type',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                SizedBox(width: 12),
+                SizedBox(width: 80, child: Text('Source',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
                 SizedBox(width: 12),
                 Expanded(child: Text('GL Account',
@@ -800,7 +817,8 @@ class _GlMappingDialogState extends State<_GlMappingDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.code, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                Text(item.code.split('|').first,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 Text(item.sampleName,
                     style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis),
               ],
@@ -812,6 +830,7 @@ class _GlMappingDialogState extends State<_GlMappingDialog> {
           ),
           SizedBox(width: 60, child: _directionToggle(item)),
           const SizedBox(width: 12),
+          SizedBox(width: 80, child: _sourceChip(item)),
           Expanded(
             child: DropdownButton<String>(
               value: resolvedValue,
@@ -854,6 +873,20 @@ class _GlMappingDialogState extends State<_GlMappingDialog> {
           ),
         ],
       ),
+    );
+  }
+
+  /// "Saved" (green) / "Suggested" (orange) / "None" marker for where the
+  /// proposed account came from.
+  Widget _sourceChip(_UnresolvedCode item) {
+    final (String text, Color color) = switch (item.source) {
+      CfmMappingSource.saved => ('Saved', Colors.green.shade700),
+      CfmMappingSource.suggested => ('Suggested', Colors.orange.shade800),
+      CfmMappingSource.none => ('None', Colors.black45),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(text, style: TextStyle(fontSize: 12, color: color)),
     );
   }
 

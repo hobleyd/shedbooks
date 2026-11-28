@@ -163,6 +163,9 @@ import 'handlers/carddav_handler.dart';
 import 'handlers/member_handler.dart';
 import 'handlers/o365_settings_handler.dart';
 import 'handlers/sharepoint_handler.dart';
+import 'handlers/cashflow_manager_mapping_handler.dart';
+import '../application/transaction/cashflow_manager_gl_mapping_use_cases.dart';
+import '../infrastructure/repositories/postgres_cashflow_manager_gl_mapping_repository.dart';
 import '../application/sharepoint/list_sharepoint_folder_use_case.dart';
 import '../application/sharepoint/upload_to_sharepoint_use_case.dart';
 import 'handlers/abn_lookup_handler.dart';
@@ -258,6 +261,12 @@ Handler buildRouter({
     stampAbaBatch: StampAbaBatchUseCase(transactionRepository),
     getContact: GetContactUseCase(contactRepository),
     getGeneralLedger: GetGeneralLedgerUseCase(generalLedgerRepository),
+  );
+
+  final cfmMappingRepository = PostgresCashflowManagerGlMappingRepository(pool);
+  final cfmMappingHandler = CashflowManagerMappingHandler(
+    get: GetCashflowManagerGlMappingsUseCase(cfmMappingRepository),
+    save: SaveCashflowManagerGlMappingsUseCase(cfmMappingRepository, generalLedgerRepository),
   );
 
   final gstRateRepository = PostgresGstRateRepository(pool);
@@ -534,7 +543,7 @@ Handler buildRouter({
     ..mount('/contacts',
         _authed(_contactRouter(contactHandler, rolePermissionRepository)))
     ..mount('/transactions',
-        _authed(_transactionRouter(transactionHandler, rolePermissionRepository)))
+        _authed(_transactionRouter(transactionHandler, cfmMappingHandler, rolePermissionRepository)))
     ..mount('/dashboard-preferences',
         _authed(_dashboardPreferenceRouter(dashboardPreferenceHandler, rolePermissionRepository)))
     ..mount('/bank-accounts',
@@ -654,10 +663,14 @@ FutureOr<Response> Function(Request, String) _actionId(
 // Viewers can read; contributors and admins can write. Importing a bank
 // statement and stamping an ABA batch both back the "Bank Upload" bulk
 // action, which is administrator-only regardless of the page's write access.
-Router _transactionRouter(TransactionHandler h, IRolePermissionRepository permissions) {
+Router _transactionRouter(TransactionHandler h, CashflowManagerMappingHandler cfm,
+    IRolePermissionRepository permissions) {
   const page = PermissionPage.transactions;
   return Router()
     ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
+    // CashFlow Manager importer's saved code mappings — before /<id>.
+    ..get('/cfm-gl-mappings', _page(permissions, page, PermissionAccess.read, cfm.handleList))
+    ..put('/cfm-gl-mappings', _page(permissions, page, PermissionAccess.write, cfm.handleSave))
     ..post('/', _page(permissions, page, PermissionAccess.write, h.handleCreate))
     // Fixed paths must be registered before /<id> to avoid being shadowed.
     ..post('/bank-match', _page(permissions, page, PermissionAccess.write, h.handleBankMatch))

@@ -385,3 +385,117 @@ double _diceSimilarity(String a, String b) {
   final intersection = ba.intersection(bb).length;
   return (2.0 * intersection) / (ba.length + bb.length);
 }
+
+// ── Code → account proposals ─────────────────────────────────────────────────
+
+/// Where a [CfmCodeProposal]'s account came from.
+enum CfmMappingSource {
+  /// Saved for this entity (by an earlier import or the seeded mapping).
+  saved,
+
+  /// Best fuzzy match on the CashFlow Manager account name — a guess.
+  suggested,
+
+  /// No account found.
+  none,
+}
+
+/// Codes in [rows] that appear with more than one CashFlow Manager account
+/// name — e.g. 6-0170 used for both "Building repair and maintenance
+/// expenses" and "Cleaning Expenses - General". Their rows are mapped per
+/// code + name (see [cfmMappingKey]) so each name can go to its own account.
+Set<String> cfmMultiNameCodes(List<CashflowManagerRow> rows) {
+  final Map<String, Set<String>> names = {};
+  for (final row in rows) {
+    (names[row.externalCode] ??= {}).add(row.externalName);
+  }
+  return {
+    for (final e in names.entries)
+      if (e.value.length > 1) e.key,
+  };
+}
+
+/// The key [row] is mapped under: its code, or `code|name` when the code is
+/// one of [multiNameCodes].
+String cfmMappingKey(CashflowManagerRow row, Set<String> multiNameCodes) =>
+    multiNameCodes.contains(row.externalCode)
+        ? '${row.externalCode}|${row.externalName}'
+        : row.externalCode;
+
+/// One mapping key found in an export (see [cfmMappingKey]), with the
+/// account it is proposed to import into.
+class CfmCodeProposal {
+  /// Mapping key: the code, or `code|name`.
+  final String code;
+  final String sampleName;
+  final int occurrences;
+  final int totalGrossCents;
+
+  /// Direction guessed from the export's columns for this key's first row.
+  final GlDirection guessedDirection;
+
+  /// Proposed account, or null when none.
+  final String? glId;
+  final CfmMappingSource source;
+
+  const CfmCodeProposal({
+    required this.code,
+    required this.sampleName,
+    required this.occurrences,
+    required this.totalGrossCents,
+    required this.guessedDirection,
+    required this.glId,
+    required this.source,
+  });
+}
+
+/// Proposes an account for every distinct mapping key in [rows] (see
+/// [cfmMappingKey]), in key order.
+///
+/// A [saved] mapping wins when its account still exists in [accounts]
+/// (whatever its direction — e.g. a code the export files under Money Out
+/// can be saved against an income account); for a `code|name` key, a
+/// mapping saved for the bare code is the fallback. Otherwise the best
+/// fuzzy match on the CashFlow Manager account name within the guessed
+/// direction is suggested, however low its confidence: every proposal is
+/// shown to the user to confirm, so a guess is never applied silently.
+List<CfmCodeProposal> proposeCfmMappings(
+  List<CashflowManagerRow> rows,
+  Map<String, String> saved,
+  List<GeneralLedgerEntry> accounts,
+) {
+  final Set<String> accountIds = {for (final g in accounts) g.id};
+  final Set<String> multiName = cfmMultiNameCodes(rows);
+  final Map<String, List<CashflowManagerRow>> byKey = {};
+  for (final row in rows) {
+    (byKey[cfmMappingKey(row, multiName)] ??= []).add(row);
+  }
+  final List<String> keys = byKey.keys.toList()..sort();
+  return [
+    for (final key in keys)
+      () {
+        final List<CashflowManagerRow> keyRows = byKey[key]!;
+        final CashflowManagerRow first = keyRows.first;
+        final String? savedId = [saved[key], saved[first.externalCode]]
+            .firstWhere((id) => id != null && accountIds.contains(id),
+                orElse: () => null);
+        final GlMatch match = savedId != null
+            ? const GlMatch(null, 0)
+            : fuzzyMatchGlAccount(first.externalName, accounts,
+                direction: first.guessedDirection);
+        return CfmCodeProposal(
+          code: key,
+          sampleName: first.externalName,
+          occurrences: keyRows.length,
+          totalGrossCents: keyRows.fold(0, (s, r) => s + r.grossCents),
+          guessedDirection: first.guessedDirection,
+          glId: savedId ?? match.glId,
+          source: savedId != null
+              ? CfmMappingSource.saved
+              : match.glId != null
+                  ? CfmMappingSource.suggested
+                  : CfmMappingSource.none,
+        );
+      }(),
+  ];
+}
