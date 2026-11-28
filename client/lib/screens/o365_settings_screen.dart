@@ -359,7 +359,9 @@ if (-not (Get-Module -ListAvailable Microsoft.Graph.Applications)) {
 if (-not (Get-Module -ListAvailable Microsoft.Graph.Identity.DirectoryManagement)) {
     Install-Module Microsoft.Graph.Identity.DirectoryManagement -Scope CurrentUser -Force
 }
-Connect-MgGraph -Scopes "Application.Read.All","AppRoleAssignment.ReadWrite.All","RoleManagement.ReadWrite.Directory" -NoWelcome
+# Process scope keeps the token in memory — the default caches it in the
+# macOS keychain, which prompts for the keychain password on every read.
+Connect-MgGraph -Scopes "Application.Read.All","AppRoleAssignment.ReadWrite.All","RoleManagement.ReadWrite.Directory" -ContextScope Process -NoWelcome
 
 $objectIdLookup
 # Exchange.ManageAsApp lets this app's certificate-based connection to

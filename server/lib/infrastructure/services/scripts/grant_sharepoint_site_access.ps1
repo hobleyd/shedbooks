@@ -43,7 +43,9 @@ $ErrorActionPreference = 'Stop'
 $Graph = 'https://graph.microsoft.com/v1.0'
 
 Import-Module Microsoft.Graph.Authentication
-Connect-MgGraph -Scopes 'Sites.FullControl.All' -NoWelcome
+# Process scope: keep the token in memory only — the default (CurrentUser)
+# caches it in the macOS keychain, which prompts for the keychain password.
+Connect-MgGraph -Scopes 'Sites.FullControl.All' -ContextScope Process -NoWelcome
 
 try {
     $uri = [Uri]$SiteUrl.TrimEnd('/')
