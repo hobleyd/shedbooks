@@ -385,14 +385,20 @@ class _ImportCashflowManagerScreenState
     }
     final res = await client.post(
       '/contacts',
+      // 'person', not 'company': a company contact must carry an 11-digit
+      // ABN, which a catch-all placeholder doesn't have.
       jsonEncode({
         'name': _importContactName,
-        'contactType': 'company',
+        'contactType': 'person',
         'gstRegistered': false,
       }),
     );
     if (res.statusCode != 201) {
-      throw Exception('Failed to create import contact (${res.statusCode})');
+      String reason = '${res.statusCode}';
+      try {
+        reason = (jsonDecode(res.body) as Map)['error'] as String? ?? reason;
+      } catch (_) {}
+      throw Exception('Failed to create import contact: $reason');
     }
     final created =
         ContactEntry.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
