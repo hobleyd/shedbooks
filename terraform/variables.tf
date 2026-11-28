@@ -169,3 +169,14 @@ variable "encryption_key" {
   type        = string
   sensitive   = true
 }
+
+variable "backup_key" {
+  description = "Secret (32+ random chars) that admin backup files are encrypted with. Keep a copy somewhere safe: a backup can't be restored without the key it was made with."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(var.backup_key) >= 32 && var.backup_key != "shedbooks-backup-default-key-v1"
+    error_message = "backup_key must be 32+ random characters (set the BACKUP_KEY GitHub secret), not the built-in default."
+  }
+}

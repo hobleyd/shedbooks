@@ -21,6 +21,7 @@ import 'package:shelf/shelf_io.dart' as shelf_io;
 
 import '../lib/infrastructure/database/database_connection.dart';
 import '../lib/infrastructure/database/database_migrator.dart';
+import '../lib/infrastructure/encryption/backup_crypto.dart';
 import '../lib/infrastructure/encryption/field_encryptor.dart';
 import '../lib/presentation/router.dart';
 
@@ -47,6 +48,7 @@ void main() async {
   final abrGuid = Platform.environment['ABR_GUID'] ?? '';
   final encryptionKey = _require('ENCRYPTION_KEY');
   final fieldEncryptor = FieldEncryptor(encryptionKey);
+  final backupCrypto = _backupCrypto();
   final entraTenantId = _require('ENTRA_TENANT_ID');
   final entraClientId = _require('ENTRA_CLIENT_ID');
   final entraLoginServicePrincipalId = _require('ENTRA_LOGIN_SP_OBJECT_ID');
@@ -57,11 +59,29 @@ void main() async {
     entraLoginServicePrincipalId: entraLoginServicePrincipalId,
     corsOrigin: corsOrigin,
     fieldEncryptor: fieldEncryptor,
+    backupCrypto: backupCrypto,
     abrGuid: abrGuid,
   );
 
   final server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
   log.info('Server listening on port ${server.port}');
+}
+
+/// Backups are encrypted with `BACKUP_KEY` (required, and never the public
+/// legacy default). Restores also accept `BACKUP_KEY_PREVIOUS` (set it to
+/// the outgoing key when rotating) and the legacy default, which every
+/// backup taken before `BACKUP_KEY` was deployed used.
+BackupCrypto _backupCrypto() {
+  final String key = _require('BACKUP_KEY');
+  if (key == BackupCrypto.legacyDefaultSecret || key.length < 32) {
+    throw StateError(
+        'BACKUP_KEY must be 32+ random characters, not the built-in default');
+  }
+  final String? previous = Platform.environment['BACKUP_KEY_PREVIOUS'];
+  return BackupCrypto(key, previousSecrets: [
+    if (previous != null && previous.isNotEmpty) previous,
+    BackupCrypto.legacyDefaultSecret,
+  ]);
 }
 
 String _require(String key) {

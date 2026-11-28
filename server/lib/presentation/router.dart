@@ -26,6 +26,7 @@ import '../infrastructure/auth/jwks_client.dart';
 import '../infrastructure/auth/multi_issuer_auth_middleware.dart';
 import '../infrastructure/auth/multi_issuer_jwt.dart';
 import '../infrastructure/database/database_connection.dart';
+import '../infrastructure/encryption/backup_crypto.dart';
 import '../infrastructure/encryption/field_encryptor.dart';
 import '../infrastructure/repositories/postgres_aba_sequence_repository.dart';
 import '../infrastructure/repositories/postgres_audit_repository.dart';
@@ -203,6 +204,7 @@ Handler buildRouter({
   required String entraLoginServicePrincipalId,
   required String corsOrigin,
   required FieldEncryptor fieldEncryptor,
+  required BackupCrypto backupCrypto,
   String abrGuid = '',
 }) {
   final pool = DatabaseConnection.pool;
@@ -342,7 +344,7 @@ Handler buildRouter({
     saveMappings: SaveBudgetGlMappingsUseCase(budgetRepository),
   );
 
-  final backupHandler = BackupHandler(pool: pool);
+  final backupHandler = BackupHandler(pool: pool, crypto: backupCrypto);
 
   final auditHandler = AuditHandler(
     list: ListAuditEntriesUseCase(PostgresAuditRepository(pool)),

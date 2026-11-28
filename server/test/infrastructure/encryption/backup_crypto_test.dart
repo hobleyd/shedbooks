@@ -145,5 +145,48 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
     });
+
+    // ── key rotation ──────────────────────────────────────────────────────
+
+    test('decrypts a backup made with a previous key', () {
+      // Arrange
+      final input = Uint8List.fromList(utf8.encode(plainJson));
+      final oldBackup =
+          BackupCrypto(BackupCrypto.legacyDefaultSecret).encryptAndCompress(input);
+      final rotated = BackupCrypto('new-secret',
+          previousSecrets: [BackupCrypto.legacyDefaultSecret]);
+
+      // Act
+      final decrypted = rotated.decryptAndDecompress(oldBackup);
+
+      // Assert
+      expect(utf8.decode(decrypted), equals(plainJson));
+    });
+
+    test('encrypts only with the current key, never a previous one', () {
+      // Arrange
+      final input = Uint8List.fromList(utf8.encode(plainJson));
+      final rotated = BackupCrypto('new-secret',
+          previousSecrets: [BackupCrypto.legacyDefaultSecret]);
+
+      // Act
+      final encrypted = rotated.encryptAndCompress(input);
+
+      // Assert
+      expect(
+          () => BackupCrypto(BackupCrypto.legacyDefaultSecret)
+              .decryptAndDecompress(encrypted),
+          throwsArgumentError);
+    });
+
+    test('still rejects a backup no key can open', () {
+      // Arrange
+      final input = Uint8List.fromList(utf8.encode(plainJson));
+      final foreign = BackupCrypto('someone-else').encryptAndCompress(input);
+      final rotated = BackupCrypto('new-secret', previousSecrets: ['old-secret']);
+
+      // Act & Assert
+      expect(() => rotated.decryptAndDecompress(foreign), throwsArgumentError);
+    });
   });
 }

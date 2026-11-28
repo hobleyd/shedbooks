@@ -28,3 +28,7 @@ cors_origin = "https://CHANGE_ME_YOUR_DOMAIN"
 abr_guid = ""
 
 encryption_key = "CHANGE_ME_USE_32_PLUS_RANDOM_CHARS"
+
+# Admin backup files are encrypted with this — keep a copy, old backups
+# can't be restored without it. 32+ random chars, e.g. openssl rand -base64 48
+backup_key = "CHANGE_ME_USE_32_PLUS_RANDOM_CHARS"

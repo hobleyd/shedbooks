@@ -29,18 +29,28 @@ import 'package:pointycastle/export.dart';
 /// The [SBK1] magic header lets [isEncrypted] distinguish new encrypted
 /// backups from legacy plain-JSON files so restore can handle both.
 ///
-/// Supply the encryption secret via the `BACKUP_KEY` environment variable.
-/// Any non-empty string is accepted; it is hashed with SHA-256 to produce
-/// the 32-byte AES key.  When the variable is absent a built-in default is
-/// used so the feature works out of the box, but production deployments
-/// should set their own secret.
+/// The secret comes from the `BACKUP_KEY` environment variable (required at
+/// startup — see bin/server.dart); it is hashed with SHA-256 to produce the
+/// 32-byte AES key. New backups are always encrypted with it.
+///
+/// [previousSecrets] are tried, in order, when decrypting a backup the
+/// current key can't open — so rotating `BACKUP_KEY` never strands older
+/// backups. They are never used to encrypt.
 class BackupCrypto {
   static const List<int> _magic = [0x53, 0x42, 0x4B, 0x31]; // 'SBK1'
   static const int _nonceLength = 12;
 
-  final Uint8List _key;
+  /// The key every backup was encrypted with before `BACKUP_KEY` was
+  /// deployed. It is public (it's in this source file), so it is accepted
+  /// for restoring those old backups only, and must never be the current key.
+  static const String legacyDefaultSecret = 'shedbooks-backup-default-key-v1';
 
-  BackupCrypto(String secret) : _key = _deriveKey(secret);
+  final Uint8List _key;
+  final List<Uint8List> _previousKeys;
+
+  BackupCrypto(String secret, {List<String> previousSecrets = const []})
+      : _key = _deriveKey(secret),
+        _previousKeys = previousSecrets.map(_deriveKey).toList();
 
   /// Returns true if [bytes] begins with the SBK1 magic header.
   static bool isEncrypted(List<int> bytes) =>
@@ -66,18 +76,32 @@ class BackupCrypto {
     return Uint8List.fromList([..._magic, ...nonce, ...output.sublist(0, offset)]);
   }
 
-  /// AES-256-GCM-decrypts then gzip-decompresses [data].
+  /// AES-256-GCM-decrypts then gzip-decompresses [data], trying the current
+  /// key first and then each previous key.
   ///
   /// Throws [FormatException] when [data] lacks the SBK1 magic header.
-  /// Throws [ArgumentError] when the GCM tag is invalid (wrong key or tampered data).
+  /// Throws [ArgumentError] when no key's GCM tag matches (wrong key or
+  /// tampered data).
   Uint8List decryptAndDecompress(Uint8List data) {
     if (!isEncrypted(data)) {
       throw FormatException('Not a SBK1 encrypted backup');
     }
+    ArgumentError? lastError;
+    for (final Uint8List key in [_key, ..._previousKeys]) {
+      try {
+        return _decryptWith(key, data);
+      } on ArgumentError catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError!;
+  }
+
+  Uint8List _decryptWith(Uint8List key, Uint8List data) {
     final nonce = data.sublist(4, 4 + _nonceLength);
     final cipherAndTag = data.sublist(4 + _nonceLength);
 
-    final cipher = _buildCipher(forEncryption: false, nonce: nonce);
+    final cipher = _buildCipher(forEncryption: false, nonce: nonce, key: key);
     final input = Uint8List.fromList(cipherAndTag);
     final output = Uint8List(cipher.getOutputSize(input.length));
     try {
@@ -93,11 +117,12 @@ class BackupCrypto {
   GCMBlockCipher _buildCipher({
     required bool forEncryption,
     required Uint8List nonce,
+    Uint8List? key,
   }) {
     final cipher = GCMBlockCipher(AESEngine());
     cipher.init(
       forEncryption,
-      AEADParameters(KeyParameter(_key), 128, nonce, Uint8List(0)),
+      AEADParameters(KeyParameter(key ?? _key), 128, nonce, Uint8List(0)),
     );
     return cipher;
   }

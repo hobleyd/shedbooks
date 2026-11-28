@@ -169,7 +169,9 @@ void main() {
             context: authContext(),
           ));
 
-      setUp(() => sut = BackupHandler(pool: pool));
+      final BackupCrypto crypto = BackupCrypto('test-backup-key-0123456789abcdef');
+
+      setUp(() => sut = BackupHandler(pool: pool, crypto: crypto));
 
       test('a restore brings back training rows exactly as backed up — '
           'dates, member/asset links and soft-deleted rows', () async {
@@ -220,9 +222,7 @@ void main() {
           trainedOn: DateTime.utc(2026, 10, 1),
         );
         final Map<String, dynamic> legacy = jsonDecode(utf8.decode(
-          BackupCrypto(Platform.environment['BACKUP_KEY'] ??
-                  'shedbooks-backup-default-key-v1')
-              .decryptAndDecompress(await backup()),
+          crypto.decryptAndDecompress(await backup()),
         )) as Map<String, dynamic>;
         expect(legacy['member_equipment_training'], hasLength(1));
         legacy.remove('member_equipment_training');

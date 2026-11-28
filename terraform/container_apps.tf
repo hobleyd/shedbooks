@@ -124,6 +124,11 @@ resource "azurerm_container_app" "server" {
     value = var.encryption_key
   }
 
+  secret {
+    name  = "backup-key"
+    value = var.backup_key
+  }
+
   template {
     min_replicas = var.server_min_replicas
     max_replicas = var.server_max_replicas
@@ -161,6 +166,10 @@ resource "azurerm_container_app" "server" {
       env {
         name        = "ENCRYPTION_KEY"
         secret_name = "encryption-key"
+      }
+      env {
+        name        = "BACKUP_KEY"
+        secret_name = "backup-key"
       }
       env {
         name  = "MIGRATIONS_DIR"

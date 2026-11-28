@@ -35,15 +35,15 @@ final _log = Logger('BackupHandler');
 /// from the JSON file, wrapped in a single database transaction.
 class BackupHandler {
   final Pool _pool;
+  final BackupCrypto _crypto;
 
-  const BackupHandler({required Pool pool}) : _pool = pool;
+  /// [crypto] encrypts new backups with `BACKUP_KEY` and decrypts with it or
+  /// any previous key (see bin/server.dart).
+  const BackupHandler({required Pool pool, required BackupCrypto crypto})
+      : _pool = pool,
+        _crypto = crypto;
 
   static const _jsonbColumns = {'selected_account_pairs', 'changes'};
-  static const _defaultBackupKey = 'shedbooks-backup-default-key-v1';
-
-  BackupCrypto get _crypto => BackupCrypto(
-        Platform.environment['BACKUP_KEY'] ?? _defaultBackupKey,
-      );
 
   /// GET /admin/backup
   ///

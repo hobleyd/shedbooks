@@ -26,6 +26,13 @@
 #   AZURE_SUBSCRIPTION_ID  — target subscription ID
 #   DB_PASSWORD             — Postgres admin/app password
 #   ENCRYPTION_KEY          — app-level encryption key (32+ random chars)
+#   BACKUP_KEY              — key admin backup files are encrypted with (32+
+#                             random chars). Keep a copy outside GitHub: a
+#                             backup can't be restored without its key.
+#                             When rotating again, also pass the outgoing
+#                             key to the server as BACKUP_KEY_PREVIOUS (add
+#                             it in container_apps.tf) so older backups
+#                             still restore.
 #   ABR_GUID                — Australian Business Register web service GUID (optional,
 #                             may be blank — it's an API credential tied to your ABR
 #                             registration's quota, not just config, so it's a secret
@@ -141,6 +148,7 @@ jobs:
       TF_VAR_image_tag:                 ${{ github.event_name == 'pull_request' && (vars.IMAGE_TAG || 'latest') || github.sha }}
       TF_VAR_postgres_admin_password:  ${{ secrets.DB_PASSWORD }}
       TF_VAR_encryption_key:            ${{ secrets.ENCRYPTION_KEY }}
+      TF_VAR_backup_key:                ${{ secrets.BACKUP_KEY }}
       TF_VAR_cors_origin:               ${{ vars.CORS_ORIGIN }}
       TF_VAR_abr_guid:                   ${{ secrets.ABR_GUID }}
       # Read directly by the azurerm provider/backend (see terraform/providers.tf).
