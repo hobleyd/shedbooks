@@ -45,7 +45,6 @@ import '../utils/split_payments.dart';
 import '../utils/formatters.dart';
 import 'import_cba_screen.dart';
 import 'import_cashflow_manager_screen.dart';
-import 'import_transactions_screen.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
 import '../widgets/transaction_form.dart';
@@ -891,16 +890,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         'bankAccountId': data.bankAccountId,
       });
 
-  Future<void> _openImport() async {
-    final didImport = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const ImportTransactionsScreen(),
-      ),
-    );
-    if (didImport == true) _load();
-  }
-
   Future<void> _openCbaImport() async {
     final didImport = await Navigator.push<bool>(
       context,
@@ -1216,12 +1205,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                         : controller.open(),
                   ),
                   menuChildren: [
-                    MenuItemButton(
-                      leadingIcon:
-                          const Icon(Icons.table_chart_outlined, size: 18),
-                      onPressed: _openImport,
-                      child: const Text("Woodgate Men's Shed Spreadsheet"),
-                    ),
                     MenuItemButton(
                       leadingIcon:
                           const Icon(Icons.account_balance_outlined, size: 18),
