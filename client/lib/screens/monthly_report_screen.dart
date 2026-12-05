@@ -45,6 +45,7 @@ import '../widgets/budget_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pnl_pdf_report.dart';
 import '../widgets/sharepoint_upload_dialog.dart';
+import '../widgets/sharepoint_upload_summary.dart';
 import '../widgets/transactions_pdf_report.dart';
 
 class MonthlyReportScreen extends StatefulWidget {
@@ -80,6 +81,11 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
   BudgetEntry? _budget;
   bool _loading = true;
   List<PlatformFile> _bankStatements = [];
+
+  /// The last successful SharePoint upload this session, shown under the
+  /// Generate button.
+  SharePointUploadOutcome? _lastUpload;
+  DateTime? _lastUploadAt;
 
   // Entity details, GL accounts, bank accounts, locked months and contacts
   // are shared via the cache.
@@ -281,18 +287,10 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
       files: files,
     );
     if (outcome == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Uploaded ${outcome.fileCount} '
-            'file${outcome.fileCount == 1 ? '' : 's'} to ${outcome.folder}'),
-        action: outcome.folderWebUrl.isEmpty
-            ? null
-            : SnackBarAction(
-                label: 'Open folder',
-                onPressed: () => web.window.open(outcome.folderWebUrl, '_blank'),
-              ),
-      ),
-    );
+    setState(() {
+      _lastUpload = outcome;
+      _lastUploadAt = DateTime.now();
+    });
   }
 
   Future<_GeneratedReport> _generatePdfWithProgress(ValueNotifier<String> progress) async {
@@ -858,6 +856,14 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
                   onPressed: _generatePdf,
                 ),
                 const Text('Generate'),
+                if (_lastUpload != null) ...[
+                  const SizedBox(height: 32),
+                  SharePointUploadSummary(
+                    outcome: _lastUpload!,
+                    uploadedAt: _lastUploadAt!,
+                    onOpenFolder: (url) => web.window.open(url, '_blank'),
+                  ),
+                ],
               ],
             ),
           ),

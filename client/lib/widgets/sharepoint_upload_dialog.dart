@@ -50,14 +50,18 @@ class SharePointUploadOutcome {
   /// Browser link to that folder.
   final String folderWebUrl;
 
-  /// Number of files uploaded.
-  final int fileCount;
+  /// The files uploaded, in upload order: name as stored and the
+  /// candidate's description (e.g. "Generated report").
+  final List<({String name, String description})> files;
 
   const SharePointUploadOutcome({
     required this.folder,
     required this.folderWebUrl,
-    required this.fileCount,
+    required this.files,
   });
+
+  /// Number of files uploaded.
+  int get fileCount => files.length;
 }
 
 /// Asks the user to confirm the SharePoint folder and file names before
@@ -238,7 +242,10 @@ class _SharePointUploadDialogState extends State<SharePointUploadDialog> {
         Navigator.of(context).pop(SharePointUploadOutcome(
           folder: _currentFolder,
           folderWebUrl: decoded['folderWebUrl'] as String? ?? '',
-          fileCount: included.length,
+          files: [
+            for (final _FileRow row in included)
+              (name: row.name.text.trim(), description: row.candidate.description),
+          ],
         ));
         return;
       }
