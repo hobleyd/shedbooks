@@ -61,7 +61,7 @@ void main() {
   group('ListSharePointFolderUseCase', () {
     test('lists the normalised folder in the configured site', () async {
       // Arrange
-      const listing = SharePointFolderListing(exists: true, fileNames: ['a.pdf']);
+      const listing = SharePointFolderListing(exists: true, files: [SharePointFileInfo(name: 'a.pdf', webUrl: 'https://f/a.pdf', size: 1)]);
       when(() => sharePoint.listFolder(
             settings: any(named: 'settings'),
             siteUrl: any(named: 'siteUrl'),

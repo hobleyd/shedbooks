@@ -39,7 +39,7 @@
 
 .PARAMETER OutputPath
   Path to write the JSON results file to:
-  - list:   { exists, webUrl, fileNames: [..] }
+  - list:   { exists, webUrl, files: [{ name, webUrl, size, lastModified }] }
   - upload: { folderWebUrl, files: [{ name, webUrl }] }
 #>
 param(
@@ -181,18 +181,28 @@ try {
             'list' {
                 $folder = Get-DriveItem -DriveId $driveId -Path $config.folderPath
                 if ($null -eq $folder) {
-                    Write-Result ([ordered]@{ exists = $false; webUrl = $null; fileNames = @() })
+                    Write-Result ([ordered]@{ exists = $false; webUrl = $null; files = @() })
                     break
                 }
                 if (-not $folder.folder) { throw "'$($config.folderPath)' exists in SharePoint but is a file, not a folder" }
-                $names = @()
-                $uri = "$Graph/drives/$driveId/root:/$(ConvertTo-GraphPath $config.folderPath):/children?`$select=name,file&`$top=999"
+                $files = @()
+                $uri = "$Graph/drives/$driveId/root:/$(ConvertTo-GraphPath $config.folderPath):/children?`$select=name,file,webUrl,size,lastModifiedDateTime&`$top=999"
                 while ($uri) {
                     $page = Invoke-MgGraphRequest -Method GET -Uri $uri
-                    $names += @($page.value | Where-Object { $_.file } | ForEach-Object { $_.name })
+                    $files += @($page.value | Where-Object { $_.file } | ForEach-Object {
+                        [ordered]@{
+                            name         = $_.name
+                            webUrl       = $_.webUrl
+                            size         = [long]$_.size
+                            # Invoke-MgGraphRequest parses timestamps into
+                            # DateTime; send ISO 8601 UTC, not the culture
+                            # default ConvertTo-Json would emit.
+                            lastModified = ([DateTime]$_.lastModifiedDateTime).ToUniversalTime().ToString('o')
+                        }
+                    })
                     $uri = $page.'@odata.nextLink'
                 }
-                Write-Result ([ordered]@{ exists = $true; webUrl = $folder.webUrl; fileNames = @($names) })
+                Write-Result ([ordered]@{ exists = $true; webUrl = $folder.webUrl; files = @($files) })
             }
             'upload' {
                 try {

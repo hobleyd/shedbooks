@@ -57,7 +57,7 @@ void main() {
   }
 
   group('GraphSharePointService', () {
-    test('listFolder passes the site and folder and reads a single-file listing',
+    test('listFolder passes the site and folder and reads a single-file listing with details',
         () async {
       // Arrange
       final sut = serviceWith((config, outputPath) async {
@@ -66,8 +66,16 @@ void main() {
         expect(config['folderPath'], tFolder);
         expect(config['appId'], 'client-guid');
         // ConvertTo-Json unwraps a one-element array into a bare string.
-        await File(outputPath).writeAsString(jsonEncode(
-            {'exists': true, 'webUrl': 'https://f', 'fileNames': 'Report.pdf'}));
+        await File(outputPath).writeAsString(jsonEncode({
+          'exists': true,
+          'webUrl': 'https://f',
+          'files': {
+            'name': 'Report.pdf',
+            'webUrl': 'https://f/Report.pdf',
+            'size': 20480,
+            'lastModified': '2026-12-05T00:40:00.0000000Z',
+          },
+        }));
         return ProcessResult(0, 0, '', '');
       });
 
@@ -78,6 +86,9 @@ void main() {
       // Assert
       expect(result.exists, isTrue);
       expect(result.fileNames, ['Report.pdf']);
+      expect(result.files.single.webUrl, 'https://f/Report.pdf');
+      expect(result.files.single.size, 20480);
+      expect(result.files.single.lastModified, DateTime.utc(2026, 12, 5, 0, 40));
       expect(result.webUrl, 'https://f');
     });
 

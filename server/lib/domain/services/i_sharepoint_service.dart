@@ -30,22 +30,47 @@ class SharePointUploadFile {
   const SharePointUploadFile({required this.name, required this.bytes});
 }
 
+/// One file in a SharePoint folder listing.
+class SharePointFileInfo {
+  /// File name.
+  final String name;
+
+  /// Browser link to the file.
+  final String webUrl;
+
+  /// Size in bytes.
+  final int size;
+
+  /// When it was last changed, if SharePoint said.
+  final DateTime? lastModified;
+
+  const SharePointFileInfo({
+    required this.name,
+    required this.webUrl,
+    required this.size,
+    this.lastModified,
+  });
+}
+
 /// What a SharePoint folder currently holds.
 class SharePointFolderListing {
   /// Whether the folder exists yet. An upload creates it when it doesn't.
   final bool exists;
 
-  /// Names of the files directly inside the folder (not sub-folders).
-  final List<String> fileNames;
+  /// Files directly inside the folder (not sub-folders).
+  final List<SharePointFileInfo> files;
 
   /// Browser link to the folder, when it exists.
   final String? webUrl;
 
   const SharePointFolderListing({
     required this.exists,
-    required this.fileNames,
+    required this.files,
     this.webUrl,
   });
+
+  /// Names of [files].
+  List<String> get fileNames => [for (final f in files) f.name];
 }
 
 /// One file SharePoint now holds after an upload.

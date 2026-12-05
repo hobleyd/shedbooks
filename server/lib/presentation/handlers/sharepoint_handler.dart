@@ -43,7 +43,8 @@ class SharePointHandler {
 
   /// GET /sharepoint/folder?path=... — lists the files already in a folder.
   ///
-  /// 200 `{ exists, webUrl, fileNames }`; 409 when SharePoint isn't
+  /// 200 `{ exists, webUrl, fileNames, files: [{ name, webUrl, size,
+  /// lastModified }] }`; 409 when SharePoint isn't
   /// configured; 502 when Graph fails.
   Future<Response> handleListFolder(Request request) async {
     final String? entityId = resolveEntityId(request);
@@ -57,6 +58,15 @@ class SharePointHandler {
         'exists': listing.exists,
         'webUrl': listing.webUrl,
         'fileNames': listing.fileNames,
+        'files': [
+          for (final SharePointFileInfo f in listing.files)
+            {
+              'name': f.name,
+              'webUrl': f.webUrl,
+              'size': f.size,
+              'lastModified': f.lastModified?.toUtc().toIso8601String(),
+            },
+        ],
       });
     });
   }

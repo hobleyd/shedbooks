@@ -67,7 +67,15 @@ class GraphSharePointService implements ISharePointService {
     return SharePointFolderListing(
       exists: result['exists'] as bool? ?? false,
       webUrl: result['webUrl'] as String?,
-      fileNames: _list(result['fileNames']).cast<String>(),
+      files: _list(result['files'])
+          .cast<Map<String, dynamic>>()
+          .map((f) => SharePointFileInfo(
+                name: f['name'] as String? ?? '',
+                webUrl: f['webUrl'] as String? ?? '',
+                size: (f['size'] as num?)?.toInt() ?? 0,
+                lastModified: DateTime.tryParse(f['lastModified'] as String? ?? ''),
+              ))
+          .toList(),
     );
   }
 
