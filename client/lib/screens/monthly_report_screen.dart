@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -37,9 +38,11 @@ import '../models/permission_page.dart';
 import '../models/pnl_data.dart';
 import '../models/transaction_entry.dart';
 import '../services/api_client.dart';
+import '../services/month_lock_service.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
+import '../utils/month_lock_status.dart';
 import '../utils/sharepoint_paths.dart';
 import '../widgets/budget_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
@@ -47,6 +50,7 @@ import '../widgets/pnl_pdf_report.dart';
 import '../widgets/sharepoint_upload_dialog.dart';
 import '../widgets/sharepoint_reports_panel.dart';
 import '../widgets/transactions_pdf_report.dart';
+import '../widgets/unlocked_accounts_dialog.dart';
 
 class MonthlyReportScreen extends StatefulWidget {
   const MonthlyReportScreen({super.key});
@@ -211,6 +215,8 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
   }
 
   Future<void> _generatePdf() async {
+    if (!await _ensureReportMonthLocked() || !mounted) return;
+
     final progressNotifier = ValueNotifier<String>('Building report…');
 
     if (mounted) {
@@ -259,6 +265,51 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
         onLayout: (_) async => report!.bytes,
       );
     }
+  }
+
+  static const List<String> _monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+
+  /// The report covers last month, which must be locked on every bank
+  /// account first. Refreshes the locks and, if any account is still open,
+  /// shows [UnlockedAccountsDialog] to lock it there (cash, term deposits)
+  /// or go to Bank Reconciliation. Returns true when generation may go
+  /// ahead.
+  Future<bool> _ensureReportMonthLocked() async {
+    final ReferenceDataCache cache = context.read<ReferenceDataCache>();
+    await Future.wait([cache.refreshLockedMonths(), cache.refreshBankAccounts()]);
+    if (!mounted) return false;
+    if (cache.lockedMonthsStatus == LoadStatus.error ||
+        cache.bankAccountsStatus == LoadStatus.error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not check which accounts are locked. Try again.')),
+      );
+      return false;
+    }
+
+    final DateTime now = DateTime.now();
+    final DateTime reportMonth = DateTime(now.year, now.month - 1);
+    final String monthYear = monthYearKey(reportMonth.year, reportMonth.month);
+    final List<BankAccountEntry> unlocked =
+        unlockedAccountsForMonth(monthYear, cache.bankAccounts, cache.lockedMonths);
+    if (unlocked.isEmpty) return true;
+
+    final bool canLock =
+        context.read<PermissionService>().canWritePage(PermissionPage.adminLockedMonths);
+    final bool? proceed = await UnlockedAccountsDialog.show(
+      context,
+      monthYear: monthYear,
+      monthLabel: '${_monthNames[reportMonth.month - 1]} ${reportMonth.year}',
+      unlockedAccounts: unlocked,
+      lockService: canLock ? MonthLockService(context.read<ApiClient>()) : null,
+      onOpenBankReconciliation: (id) =>
+          context.go('/bank-reconciliation?bankAccountId=${Uri.encodeQueryComponent(id)}'),
+    );
+    // Generation re-fetches locked months, so locks made in the dialog
+    // reach the report's dashboard.
+    return proceed == true;
   }
 
   /// Offers to upload the generated report and the attached bank statements

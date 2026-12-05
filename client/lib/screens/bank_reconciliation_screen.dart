@@ -305,7 +305,11 @@ RecRowMatchResult matchRecCreditRow({
 enum _Phase { upload, results, matching }
 
 class BankReconciliationScreen extends StatefulWidget {
-  const BankReconciliationScreen({super.key});
+  /// Account to pre-select, e.g. when linked from the Monthly Report's
+  /// unlocked-accounts check.
+  final String? initialBankAccountId;
+
+  const BankReconciliationScreen({super.key, this.initialBankAccountId});
 
   @override
   State<BankReconciliationScreen> createState() =>
@@ -363,7 +367,22 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedBankAccountId = widget.initialBankAccountId;
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didUpdateWidget(BankReconciliationScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The screen is kept alive in the shell, so a later link with a
+    // different account arrives here rather than in initState. Only switch
+    // on the upload step, never mid-reconciliation.
+    final String? id = widget.initialBankAccountId;
+    if (id != null &&
+        id != oldWidget.initialBankAccountId &&
+        _phase == _Phase.upload) {
+      setState(() => _selectedBankAccountId = id);
+    }
   }
 
   @override
@@ -1183,8 +1202,14 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> {
   }
 
   Widget _buildBankAccountDropdown() {
+    // A linked-in id may not be among the accounts (yet, or at all) —
+    // DropdownButton asserts its value is one of the items.
+    final String? selected =
+        _bankAccounts.any((a) => a.id == _selectedBankAccountId)
+            ? _selectedBankAccountId
+            : null;
     return DropdownButton<String>(
-      value: _selectedBankAccountId,
+      value: selected,
       isExpanded: true,
       hint: const Text('Select account…'),
       items: _bankAccounts

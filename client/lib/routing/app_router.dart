@@ -113,7 +113,9 @@ GoRouter createRouter(AuthState authState, PermissionService permissionService) 
           StatefulShellBranch(routes: [
             GoRoute(
               path: '/bank-reconciliation',
-              builder: (context, state) => const BankReconciliationScreen(),
+              builder: (context, state) => BankReconciliationScreen(
+                initialBankAccountId: state.uri.queryParameters['bankAccountId'],
+              ),
             ),
           ]),
           StatefulShellBranch(routes: [
