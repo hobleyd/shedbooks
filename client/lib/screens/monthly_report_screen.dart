@@ -242,16 +242,17 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
     }
 
-    if (report != null && mounted) {
+    if (report == null || !mounted) return;
+    // The report goes straight to the SharePoint upload. Uploading writes to
+    // SharePoint, so it needs write on this page; anyone with read-only
+    // access gets the print preview instead, so Generate is never a dead end.
+    if (context.read<PermissionService>().canWritePage(PermissionPage.reportsMonthly)) {
+      await _offerSharePointUpload(report);
+    } else {
       await Printing.layoutPdf(
         name: SharePointPaths.monthlyReportFileName(report.year, report.month),
         onLayout: (_) async => report!.bytes,
       );
-      // Uploading writes to SharePoint, so it needs write on this page.
-      if (mounted &&
-          context.read<PermissionService>().canWritePage(PermissionPage.reportsMonthly)) {
-        await _offerSharePointUpload(report);
-      }
     }
   }
 
