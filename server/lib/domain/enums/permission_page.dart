@@ -42,6 +42,7 @@ enum PermissionPage {
   adminAuditLog('admin-audit-log'),
   adminBackup('admin-backup'),
   adminLockedMonths('admin-locked-months'),
+  adminMembershipFees('admin-membership-fees'),
   adminUsers('admin-users'),
   adminO365Sync('admin-o365-sync'),
   adminRoles('admin-roles');

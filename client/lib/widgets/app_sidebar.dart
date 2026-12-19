@@ -388,6 +388,7 @@ class _AdminNavGroup extends StatelessWidget {
     (label: 'General Ledger', icon: Icons.book_outlined, path: '/admin/general-ledger', page: PermissionPage.adminGeneralLedger),
     (label: 'GST Management', icon: Icons.percent_outlined, path: '/admin/gst-management', page: PermissionPage.adminGstManagement),
     (label: 'Locked Months', icon: Icons.lock_outlined, path: '/admin/locked-months', page: PermissionPage.adminLockedMonths),
+    (label: 'Membership Fees', icon: Icons.card_membership_outlined, path: '/admin/membership-fees', page: PermissionPage.adminMembershipFees),
     (label: 'O365 Sync', icon: Icons.sync_outlined, path: '/admin/o365-sync', page: PermissionPage.adminO365Sync),
     (label: 'Roles', icon: Icons.admin_panel_settings_outlined, path: '/admin/roles', page: PermissionPage.adminRoles),
     (label: 'Users', icon: Icons.manage_accounts_outlined, path: '/admin/users', page: PermissionPage.adminUsers),

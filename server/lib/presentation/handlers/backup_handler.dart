@@ -105,6 +105,11 @@ class BackupHandler {
         FROM locked_months WHERE entity_id = @entityId
       ''', {'entityId': entityId});
 
+      final membershipFees = await _queryRows('''
+        SELECT id::text, entity_id, year, fee_cents, created_at, updated_at
+        FROM membership_fees WHERE entity_id = @entityId AND deleted_at IS NULL
+      ''', {'entityId': entityId});
+
       final bankImports = await _queryRows('''
         SELECT id::text, entity_id, process_date, description,
                amount_cents, is_debit, imported_at
@@ -256,6 +261,7 @@ class BackupHandler {
         'bank_accounts': bankAccounts,
         'closing_bank_balances': closingBalances,
         'locked_months': lockedMonths,
+        'membership_fees': membershipFees,
         'bank_imports': bankImports,
         'dashboard_preferences': dashPrefs,
         'entity_details': entityDetails,
@@ -357,6 +363,11 @@ class BackupHandler {
         await _del(tx, 'gst_rates', entityId);
         await _del(tx, 'closing_bank_balances', entityId);
         await _del(tx, 'locked_months', entityId);
+        // Backups taken before migration 071 have no membership_fees key —
+        // keep the current fees rather than wiping them.
+        if (backup.containsKey('membership_fees')) {
+          await _del(tx, 'membership_fees', entityId);
+        }
         await _del(tx, 'bank_imports', entityId);
         await _del(tx, 'bank_accounts', entityId);
         // Before members/assets — it references both.
@@ -697,6 +708,26 @@ class BackupHandler {
               'my': r['month_year'] as String,
               'la': r['locked_at'] as String,
               'baid': r['bank_account_id'] as String,
+            },
+          );
+        }
+
+        for (final r in _rows(backup, 'membership_fees')) {
+          await tx.execute(
+            Sql.named('''
+              INSERT INTO membership_fees
+                (id, entity_id, year, fee_cents, created_at, updated_at)
+              VALUES (
+                @id::uuid, @e, @y, @fc, @ca::timestamptz, @ua::timestamptz
+              )
+            '''),
+            parameters: {
+              'id': r['id'] as String,
+              'e': entityId,
+              'y': r['year'] as int,
+              'fc': r['fee_cents'] as int,
+              'ca': r['created_at'] as String,
+              'ua': r['updated_at'] as String,
             },
           );
         }

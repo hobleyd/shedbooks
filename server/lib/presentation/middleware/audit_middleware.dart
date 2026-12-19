@@ -147,6 +147,7 @@ const _tableMap = {
   'general-ledger': 'general_ledger',
   'transactions': 'transactions',
   'gst-rates': 'gst_rates',
+  'membership-fees': 'membership_fees',
   'bank-accounts': 'bank_accounts',
   'entity-details': 'entity_details',
   'dashboard-preferences': 'dashboard_preferences',

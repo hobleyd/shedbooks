@@ -48,6 +48,8 @@ enum PermissionPage {
   adminBackup('admin-backup', 'Backup', PermissionPageGroup.admin, '/admin/backup'),
   adminLockedMonths('admin-locked-months', 'Locked Months', PermissionPageGroup.admin,
       '/admin/locked-months'),
+  adminMembershipFees('admin-membership-fees', 'Membership Fees', PermissionPageGroup.admin,
+      '/admin/membership-fees'),
   adminUsers('admin-users', 'Users', PermissionPageGroup.admin, '/admin/users'),
   adminO365Sync('admin-o365-sync', 'O365 Sync', PermissionPageGroup.admin, '/admin/o365-sync'),
   adminRoles('admin-roles', 'Roles', PermissionPageGroup.admin, '/admin/roles');

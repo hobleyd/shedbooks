@@ -122,6 +122,21 @@ Which Wood Shop / Metal Shop equipment (Asset register Sections, matched case-in
 - **API**: `GET /members` returns `equipmentTraining[]` per member; `GET /members/training-equipment` lists the tickable equipment (under `/members`, not `/assets`, so it follows the Members page permission); `PUT /members/:id/equipment-training` takes the *complete* `assetIds[]` — new ticks get `trainedOn`, existing ones keep their original date, missing ones are soft-deleted.
 - **Legacy columns**: `members.woodworking_induction` / `metalworking_induction` are no longer editable in the UI but are still carried by CardDAV, import and backup. `PUT /members/:id` is a full replace, so the Members screen must keep passing them through unchanged (`_MemberRow.toRequestJson`).
 
+## Membership Fees
+The annual membership fee per calendar year lives in `membership_fees` (migration 071, `fee_cents`, one active row per entity + year). It is edited on the **Membership Fees** admin page (`/admin/membership-fees`, permission page `admin-membership-fees`, administrator-only by default). The migration seeded $60 for 2025 and 2026 and $70 for 2027 for every entity that existed when it ran.
+
+- **API**: `GET /membership-fees` (newest first); `PUT /membership-fees/{year}` with `{feeCents}` creates (201) or replaces (200) that year's fee; `DELETE /membership-fees/{year}` soft-deletes it.
+- **Backup**: included as `membership_fees`. Restoring a backup taken before 071 leaves the current fees untouched.
+
+### Membership payment status (Membership screen's Status column)
+`GET /members/membership-payments` (Members page read) returns each member's latest fully-paid year plus `unmatchedPayers`. Computed on every request, never stored.
+
+- **Payments**: credits (Money In) coded to GL `4-2010-90` Membership or any of its child accounts (`MembershipPaymentCalculator.membershipGlLabel`).
+- **Matching**: contact name = member "First Last", ignoring case and repeated spaces. Paying contacts that match no member are listed in a banner on the Membership screen so the names can be fixed.
+- **Year rule** (`MembershipPaymentCalculator`): a payment counts towards its own calendar year, or the next year if paid on or after 1 October. Part payments add up; once a year's fee is reached any excess carries forward. A payment aimed at a later year abandons an unfinished earlier year. A year with no fee set can't be paid.
+- **Display** (`client/lib/utils/membership_status.dart`): FLM always shows FLM. Otherwise the paid year wins, and the typed `membership_status` is only a fallback. A member whose status is not FLM and not a year ≥ the current year is highlighted as overdue.
+- The stored `membership_status` is not updated, so CardDAV, O365 sync, import and backup still carry the typed value.
+
 ## Monthly Report → SharePoint Upload
 After **Generate** on the Monthly Report screen, `SharePointUploadDialog` offers (no print preview — only users without Monthly Report write access, who can't upload, get the print preview instead) to upload the report PDF plus the attached bank statements to `Treasurer/YYYY/Monthly Financial Reports/YYYY-MM <Month>` (`client/lib/utils/sharepoint_paths.dart`). The user must confirm the folder (re-checked against SharePoint after any edit) and can rename or leave out each file; same-named files are replaced and flagged first.
 
@@ -159,6 +174,7 @@ Three roles managed as Entra ID App Roles and enforced on both server and client
   authenticated role can read (needed to price a transaction; the rate
   *list* and CRUD stay administrator-only)
 - Audit log (`/admin/audit-log`)
+- Membership fees (`/membership-fees/*`)
 - Backup/restore (`/admin/backup`, `/admin/restore`)
 
 **Server enforcement**: `server/lib/presentation/middleware/role_guard.dart` provides

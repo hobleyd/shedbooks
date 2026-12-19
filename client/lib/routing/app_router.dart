@@ -40,6 +40,7 @@ import '../screens/invoices_screen.dart';
 import '../screens/asset_register_screen.dart';
 import '../screens/capex_requests_screen.dart';
 import '../screens/asset_report_screen.dart';
+import '../screens/membership_fees_screen.dart';
 import '../screens/membership_screen.dart';
 import '../screens/bank_reconciliation_screen.dart';
 import '../screens/locked_months_screen.dart';
@@ -225,6 +226,12 @@ GoRouter createRouter(AuthState authState, PermissionService permissionService) 
             GoRoute(
               path: '/admin/locked-months',
               builder: (context, state) => const LockedMonthsScreen(),
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/admin/membership-fees',
+              builder: (context, state) => const MembershipFeesScreen(),
             ),
           ]),
           StatefulShellBranch(routes: [

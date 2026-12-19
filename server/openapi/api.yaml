@@ -339,6 +339,71 @@ components:
           type: string
           format: date
 
+    MembershipFee:
+      type: object
+      required: [id, year, feeCents, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+          description: Calendar year the fee applies to
+        feeCents:
+          type: integer
+          minimum: 0
+          description: Annual membership fee in cents — e.g. 7000 is $70.00
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    SetMembershipFeeRequest:
+      type: object
+      required: [feeCents]
+      properties:
+        feeCents:
+          type: integer
+          minimum: 0
+
+    MembershipPaymentStatus:
+      type: object
+      required: [paidThroughByMemberId, unmatchedPayers]
+      properties:
+        paidThroughByMemberId:
+          type: object
+          description: >
+            Latest fully-paid membership year per member id, from Money-In
+            transactions coded to the Membership account (4-2010-90) or its
+            children. A payment made on or after 1 October counts towards the
+            following year; part payments add up and any excess carries forward.
+            Members with no fully-paid year are absent.
+          additionalProperties:
+            type: integer
+        unmatchedPayers:
+          type: array
+          description: Contacts with membership payments whose name matches no member
+          items:
+            type: object
+            required: [contactId, contactName, paymentCount, totalCents, lastPaymentDate]
+            properties:
+              contactId:
+                type: string
+                format: uuid
+              contactName:
+                type: string
+              paymentCount:
+                type: integer
+              totalCents:
+                type: integer
+              lastPaymentDate:
+                type: string
+                format: date
+
     ErrorResponse:
       type: object
       required: [error]
@@ -732,6 +797,142 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /members/membership-payments:
+    get:
+      summary: Each member's latest fully-paid membership year, plus unmatched payers
+      operationId: getMembershipPaymentStatus
+      tags: [Member]
+      responses:
+        '200':
+          description: Membership payment status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPaymentStatus'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /membership-fees:
+    get:
+      summary: List membership fees, newest year first (administrators by default)
+      operationId: listMembershipFees
+      tags: [MembershipFee]
+      responses:
+        '200':
+          description: Membership fees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MembershipFee'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /membership-fees/{year}:
+    parameters:
+      - name: year
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+
+    put:
+      summary: Set (create or replace) the membership fee for a year
+      operationId: setMembershipFee
+      tags: [MembershipFee]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetMembershipFeeRequest'
+      responses:
+        '200':
+          description: Existing fee replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipFee'
+        '201':
+          description: Fee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipFee'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Delete the membership fee for a year
+      operationId: deleteMembershipFee
+      tags: [MembershipFee]
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No fee set for that year
           content:
             application/json:
               schema:

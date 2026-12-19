@@ -30,6 +30,7 @@ import '../auth/app_role.dart';
 import '../auth/auth_state.dart';
 import '../models/equipment_training.dart';
 import '../models/member_entry.dart';
+import '../models/membership_payment_status.dart';
 import '../models/permission_action.dart';
 import '../models/permission_page.dart';
 import '../services/api_client.dart';
@@ -37,6 +38,7 @@ import '../services/navigation_guard.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
+import '../utils/membership_status.dart';
 import '../widgets/member_contacts_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
@@ -101,6 +103,17 @@ class _MemberRow {
   // every field, so they are passed through unchanged in [toRequestJson].
   final String? woodworkingInduction;
   final String? metalworkingInduction;
+
+  /// Latest fully-paid membership year from Membership (4-2010-90)
+  /// payments, or null when none — set after loading, not editable.
+  int? paidThroughYear;
+
+  /// The status shown in the table (see [effectiveMembershipStatus]).
+  String get effectiveStatus => effectiveMembershipStatus(statusCtrl.text, paidThroughYear);
+
+  /// Whether this member hasn't paid for the current year (see
+  /// [isMembershipOverdue]).
+  bool isOverdue(DateTime now) => isMembershipOverdue(effectiveStatus, now);
 
   // Originals for dirty-check
   final String _origLastName;
@@ -304,6 +317,8 @@ class MembershipScreen extends StatefulWidget {
 class _MembershipScreenState extends State<MembershipScreen> {
   List<_MemberRow> _rows = [];
   List<TrainingEquipment> _equipment = [];
+  MembershipPaymentStatus _payments = MembershipPaymentStatus.empty;
+  String? _paymentsError;
   bool _loading = true;
   String? _error;
   bool _saving = false;
@@ -341,9 +356,16 @@ class _MembershipScreenState extends State<MembershipScreen> {
             data.map((e) => MemberEntry.fromJson(e as Map<String, dynamic>)).toList();
         final newRows = entries.map(_MemberRow.fromEntry).toList();
         final equipment = await _loadEquipment(client);
+        final (MembershipPaymentStatus payments, String? paymentsError) =
+            await _loadPayments(client);
+        for (final _MemberRow r in newRows) {
+          r.paidThroughYear = payments.paidThroughByMemberId[r.id];
+        }
         if (mounted) {
           setState(() {
             _equipment = equipment;
+            _payments = payments;
+            _paymentsError = paymentsError;
             for (final r in _rows) {
               r.dispose();
             }
@@ -365,6 +387,24 @@ class _MembershipScreenState extends State<MembershipScreen> {
           _loading = false;
         });
       }
+    }
+  }
+
+  /// Loads each member's paid-through year and the unmatched payers. A
+  /// failure only falls back to the typed statuses (with a notice) — it must
+  /// not take down the whole roster.
+  Future<(MembershipPaymentStatus, String?)> _loadPayments(ApiClient client) async {
+    try {
+      final res = await client.get('/members/membership-payments');
+      if (res.statusCode != 200) {
+        return (MembershipPaymentStatus.empty, 'error ${res.statusCode}');
+      }
+      return (
+        MembershipPaymentStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>),
+        null,
+      );
+    } catch (e) {
+      return (MembershipPaymentStatus.empty, '$e');
     }
   }
 
@@ -1094,7 +1134,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
           0 => r.firstNameCtrl.text,
           1 => r.lastNameCtrl.text,
           2 => r.dateJoinedCtrl.text,
-          3 => r.statusCtrl.text,
+          3 => r.effectiveStatus,
           4 => r.streetCtrl.text,
           5 => r.poBoxCtrl.text,
           6 => r.emailCtrl.text,
@@ -1227,7 +1267,14 @@ class _MembershipScreenState extends State<MembershipScreen> {
                 ),
               ),
             )
-          else
+          else ...[
+            if (_paymentsError != null)
+              _PaymentsNotice(
+                message: 'Membership payments could not be loaded ($_paymentsError) — '
+                    'Status shows the typed values only.',
+              ),
+            if (_payments.unmatchedPayers.isNotEmpty)
+              _UnmatchedPayersBanner(payers: _payments.unmatchedPayers),
             Expanded(
               child: _saving
                   ? const Center(child: CircularProgressIndicator())
@@ -1253,7 +1300,86 @@ class _MembershipScreenState extends State<MembershipScreen> {
                         onCancelNew: _cancelNew,
                       ),
             ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+// ── Membership payment banners ────────────────────────────────────────────
+
+/// One-line warning shown above the roster.
+class _PaymentsNotice extends StatelessWidget {
+  final String message;
+
+  const _PaymentsNotice({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return Container(
+      color: cs.errorContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Text(message, style: TextStyle(color: cs.onErrorContainer)),
+    );
+  }
+}
+
+/// Lists contacts with Membership (4-2010-90) payments whose name matches
+/// no member, so the contact or member can be renamed to line them up.
+/// Collapsible so a long list doesn't push the roster off screen.
+class _UnmatchedPayersBanner extends StatelessWidget {
+  final List<UnmatchedMembershipPayer> payers;
+
+  const _UnmatchedPayersBanner({required this.payers});
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    final TextStyle? body =
+        Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onErrorContainer);
+    final int n = payers.length;
+    return Material(
+      color: cs.errorContainer,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          dense: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          iconColor: cs.onErrorContainer,
+          collapsedIconColor: cs.onErrorContainer,
+          leading: Icon(Icons.person_search_outlined, color: cs.onErrorContainer),
+          title: Text(
+            '$n ${n == 1 ? 'contact has' : 'contacts have'} membership payments '
+            'but match no member',
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(color: cs.onErrorContainer),
+          ),
+          subtitle: Text(
+            'Their payments count towards nobody\'s status. Rename the contact '
+            '(Admin → Contacts) or the member so the names match exactly '
+            '(first name then last name).',
+            style: body,
+          ),
+          children: [
+            for (final UnmatchedMembershipPayer p in payers)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  '${p.contactName} — ${p.paymentCount} '
+                  '${p.paymentCount == 1 ? 'payment' : 'payments'}, '
+                  '${Formatters.formatCents(p.totalCents)}, '
+                  'last ${Formatters.formatDateShort(p.lastPaymentDate)}',
+                  style: body,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1465,6 +1591,39 @@ class _MemberTableState extends State<_MemberTable> {
   }
 
   // ── Shared cell helpers ────────────────────────────────────────────────────
+
+  /// The Status cell: the effective status (see [_MemberRow.effectiveStatus]),
+  /// in the error colour when the member hasn't paid for the current year.
+  Widget _statusCell(BuildContext context, _MemberRow row, double width) {
+    final DateTime now = DateTime.now();
+    final String status = row.effectiveStatus;
+    final bool overdue = row.isOverdue(now);
+    final String source = status == kLifeMemberStatus
+        ? 'Life member'
+        : row.paidThroughYear != null
+            ? 'Paid through ${row.paidThroughYear} (from membership payments)'
+            : status.isEmpty
+                ? 'No membership payments and no typed status'
+                : 'No fully-paid year from membership payments — typed status';
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: width,
+      child: Tooltip(
+        message: overdue ? '$source\nNot paid for ${now.year}' : source,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            status.isEmpty ? '—' : status,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: overdue ? cs.error : null,
+                  fontWeight: overdue ? FontWeight.bold : null,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _readCell(BuildContext context, TextEditingController ctrl, double width) {
     return SizedBox(
@@ -1880,11 +2039,11 @@ class _MemberTableState extends State<_MemberTable> {
     );
 
     Widget tf(String label, TextEditingController ctrl,
-        {FocusNode? focusNode}) =>
+        {FocusNode? focusNode, String? helperText}) =>
         TextFormField(
           controller: ctrl,
           focusNode: focusNode,
-          decoration: baseDec.copyWith(labelText: label),
+          decoration: baseDec.copyWith(labelText: label, helperText: helperText),
           onChanged: (_) => widget.onChanged(),
         );
 
@@ -1901,7 +2060,8 @@ class _MemberTableState extends State<_MemberTable> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
+          // Top-aligned: the Status field's "Paid YYYY" helper makes it taller.
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
                 width: 128,
                 child: tf('First Name', row.firstNameCtrl,
@@ -1915,7 +2075,13 @@ class _MemberTableState extends State<_MemberTable> {
             // 140px minimum so "DD/MM/YYYY" + icon never wraps.
             SizedBox(width: 140, child: df('Date Joined', row.dateJoinedCtrl)),
             const SizedBox(width: 8),
-            SizedBox(width: 88, child: tf('Status', row.statusCtrl)),
+            // Payments override the typed status (except FLM); say so here.
+            SizedBox(
+                width: 88,
+                child: tf('Status', row.statusCtrl,
+                    helperText: row.paidThroughYear == null
+                        ? null
+                        : 'Paid ${row.paidThroughYear}')),
             const SizedBox(width: 8),
             SizedBox(width: 128, child: tf('Phone', row.phoneCtrl)),
             const SizedBox(width: 8),
@@ -2069,12 +2235,15 @@ class _MemberTableState extends State<_MemberTable> {
 
     final isExpanded = _expanded.contains(key);
     final isDirty = row.isDirty;
+    final bool isOverdue = row.id != null && row.isOverdue(DateTime.now());
 
     return Container(
       decoration: BoxDecoration(
         color: isDirty
             ? Theme.of(context).colorScheme.tertiaryContainer.withAlpha(60)
-            : null,
+            : isOverdue
+                ? Theme.of(context).colorScheme.errorContainer.withAlpha(70)
+                : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2104,7 +2273,7 @@ class _MemberTableState extends State<_MemberTable> {
                 _readCell(context, row.firstNameCtrl, _kFirstNameW),
                 _readCell(context, row.lastNameCtrl, _kLastNameW),
                 _readCell(context, row.dateJoinedCtrl, _kDateJoinedW),
-                _readCell(context, row.statusCtrl, _kStatusW),
+                _statusCell(context, row, _kStatusW),
                 _readPhoneCell(context, row.phoneCtrl, _kPhoneW),
                 _trainingCell(context, row.trainingIn(kWoodShopSection),
                     row.woodworkingInduction, _trainingW),

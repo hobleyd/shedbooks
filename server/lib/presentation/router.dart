@@ -48,6 +48,8 @@ import '../infrastructure/repositories/postgres_bank_account_repository.dart';
 import '../infrastructure/repositories/postgres_closing_bank_balance_repository.dart';
 import '../infrastructure/repositories/postgres_entity_details_repository.dart';
 import '../infrastructure/repositories/postgres_gst_rate_repository.dart';
+import '../infrastructure/repositories/postgres_membership_fee_repository.dart';
+import '../infrastructure/repositories/postgres_membership_payment_repository.dart';
 import '../infrastructure/repositories/postgres_transaction_repository.dart';
 import '../application/aba_sequence/get_next_aba_sequence_use_case.dart';
 import '../application/audit/list_audit_entries_use_case.dart';
@@ -86,6 +88,10 @@ import '../application/gst_rate/get_effective_gst_rate_use_case.dart';
 import '../application/gst_rate/get_gst_rate_use_case.dart';
 import '../application/gst_rate/list_gst_rates_use_case.dart';
 import '../application/gst_rate/update_gst_rate_use_case.dart';
+import '../application/member/get_membership_payment_status_use_case.dart';
+import '../application/membership_fee/delete_membership_fee_use_case.dart';
+import '../application/membership_fee/list_membership_fees_use_case.dart';
+import '../application/membership_fee/set_membership_fee_use_case.dart';
 import '../application/bank_import/get_bank_imports_use_case.dart';
 import '../application/bank_import/save_bank_imports_use_case.dart';
 import '../application/budget/confirm_budget_import_use_case.dart';
@@ -185,6 +191,8 @@ import 'handlers/invoice_handler.dart';
 import 'handlers/transaction_handler.dart';
 import 'handlers/general_ledger_handler.dart';
 import 'handlers/gst_rate_handler.dart';
+import 'handlers/membership_fee_handler.dart';
+import 'handlers/membership_payment_handler.dart';
 import 'handlers/roles_handler.dart';
 import 'middleware/audit_middleware.dart';
 import 'middleware/cors_middleware.dart';
@@ -277,6 +285,14 @@ Handler buildRouter({
     update: UpdateGstRateUseCase(gstRateRepository),
     delete: DeleteGstRateUseCase(gstRateRepository),
     getEffective: GetEffectiveGstRateUseCase(gstRateRepository),
+  );
+
+  final membershipFeeRepository = PostgresMembershipFeeRepository(pool);
+  final membershipFeeHandler = MembershipFeeHandler(
+    list: ListMembershipFeesUseCase(membershipFeeRepository),
+    set: SetMembershipFeeUseCase(membershipFeeRepository),
+    delete: DeleteMembershipFeeUseCase(membershipFeeRepository),
+    repository: membershipFeeRepository,
   );
 
   final bankAccountRepository = PostgresBankAccountRepository(pool, fieldEncryptor);
@@ -402,6 +418,13 @@ Handler buildRouter({
 
   final memberTrainingRepository =
       PostgresMemberEquipmentTrainingRepository(pool);
+  final membershipPaymentHandler = MembershipPaymentHandler(
+    getStatus: GetMembershipPaymentStatusUseCase(
+      memberRepository,
+      PostgresMembershipPaymentRepository(pool),
+      membershipFeeRepository,
+    ),
+  );
   final memberHandler = MemberHandler(
     create: CreateMemberUseCase(memberRepository, memberO365AutoSync),
     get: GetMemberUseCase(memberRepository),
@@ -540,6 +563,8 @@ Handler buildRouter({
         _authed(_generalLedgerRouter(generalLedgerHandler, rolePermissionRepository)))
     ..mount('/gst-rates',
         _authed(_gstRateRouter(gstRateHandler, rolePermissionRepository)))
+    ..mount('/membership-fees',
+        _authed(_membershipFeeRouter(membershipFeeHandler, rolePermissionRepository)))
     ..mount('/contacts',
         _authed(_contactRouter(contactHandler, rolePermissionRepository)))
     ..mount('/transactions',
@@ -563,7 +588,7 @@ Handler buildRouter({
     ..mount('/budgets',
         _authed(_budgetRouter(budgetHandler, rolePermissionRepository)))
     ..mount('/members',
-        _authed(_memberRouter(memberHandler, rolePermissionRepository)))
+        _authed(_memberRouter(memberHandler, membershipPaymentHandler, rolePermissionRepository)))
     ..mount('/assets',
         _authed(_assetRouter(assetHandler, rolePermissionRepository)))
     ..mount('/capex-requests',
@@ -755,6 +780,15 @@ Router _gstRateRouter(GstRateHandler h, IRolePermissionRepository permissions) {
     ..delete('/<id>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
 }
 
+// Administrators only by default (Membership Fees admin page).
+Router _membershipFeeRouter(MembershipFeeHandler h, IRolePermissionRepository permissions) {
+  const page = PermissionPage.adminMembershipFees;
+  return Router()
+    ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
+    ..put('/<year>', _pageId(permissions, page, PermissionAccess.write, h.handleSet))
+    ..delete('/<year>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
+}
+
 // Backs the Transactions page's bank-statement "Import" menu — not a page of
 // its own (no dedicated client route), so it's action- rather than
 // page-guarded.
@@ -866,9 +900,16 @@ Router _budgetRouter(BudgetHandler h, IRolePermissionRepository permissions) {
 // creating a tenant mailbox account — is administrator-only. Fixed paths
 // (import, sync-o365, available-licenses) must be registered before /<id>
 // to avoid being shadowed.
-Router _memberRouter(MemberHandler h, IRolePermissionRepository permissions) {
+Router _memberRouter(
+  MemberHandler h,
+  MembershipPaymentHandler payments,
+  IRolePermissionRepository permissions,
+) {
   const page = PermissionPage.members;
   return Router()
+    // Before /<id> so it isn't taken for a member id.
+    ..get('/membership-payments',
+        _page(permissions, page, PermissionAccess.read, payments.handleGet))
     ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
     ..post('/', _page(permissions, page, PermissionAccess.write, h.handleCreate))
     ..post('/import', _page(permissions, page, PermissionAccess.write, h.handleImport))
