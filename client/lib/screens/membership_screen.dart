@@ -21,6 +21,7 @@ import 'package:excel/excel.dart' hide Border, TextSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -28,6 +29,7 @@ import 'package:provider/provider.dart';
 
 import '../auth/app_role.dart';
 import '../auth/auth_state.dart';
+import '../models/contact_gl_filter.dart';
 import '../models/equipment_training.dart';
 import '../models/member_entry.dart';
 import '../models/membership_payment_status.dart';
@@ -107,6 +109,10 @@ class _MemberRow {
   /// Latest fully-paid membership year from Membership (4-2010-90)
   /// payments, or null when none — set after loading, not editable.
   int? paidThroughYear;
+
+  /// Contacts whose Membership payments are matched to this member — set
+  /// after loading. Empty when the member has made no such payments.
+  List<String> payerContactIds = const [];
 
   /// The status shown in the table (see [effectiveMembershipStatus]).
   String get effectiveStatus => effectiveMembershipStatus(statusCtrl.text, paidThroughYear);
@@ -360,6 +366,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
             await _loadPayments(client);
         for (final _MemberRow r in newRows) {
           r.paidThroughYear = payments.paidThroughByMemberId[r.id];
+          r.payerContactIds = payments.payerContactIdsByMemberId[r.id] ?? const [];
         }
         if (mounted) {
           setState(() {
@@ -1592,10 +1599,32 @@ class _MemberTableState extends State<_MemberTable> {
 
   // ── Shared cell helpers ────────────────────────────────────────────────────
 
+  /// Filter for the Transactions screen showing [row]'s Membership
+  /// payments, or null when they have none, no Membership account exists or
+  /// the user can't open Transactions.
+  ContactGlFilter? _membershipPaymentsFilter(BuildContext context, _MemberRow row, DateTime now) {
+    if (row.payerContactIds.isEmpty) return null;
+    if (!context.read<PermissionService>().canReadPage(PermissionPage.transactions)) return null;
+    final Set<String> glIds = ContactGlFilter.glIdsUnder(
+        kMembershipGlLabel, context.read<ReferenceDataCache>().glEntries);
+    if (glIds.isEmpty) return null;
+    final String name =
+        '${row.firstNameCtrl.text.trim()} ${row.lastNameCtrl.text.trim()}'.trim();
+    return ContactGlFilter(
+      contactIds: row.payerContactIds.toSet(),
+      glIds: glIds,
+      title: '$name — Membership',
+      year: membershipTransactionsYear(row.paidThroughYear, now),
+    );
+  }
+
   /// The Status cell: the effective status (see [_MemberRow.effectiveStatus]),
   /// in the error colour when the member hasn't paid for the current year.
+  /// When the member has Membership payments it links to them on the
+  /// Transactions screen.
   Widget _statusCell(BuildContext context, _MemberRow row, double width) {
     final DateTime now = DateTime.now();
+    final ContactGlFilter? paymentsFilter = _membershipPaymentsFilter(context, row, now);
     final String status = row.effectiveStatus;
     final bool overdue = row.isOverdue(now);
     final String source = status == kLifeMemberStatus
@@ -1606,20 +1635,32 @@ class _MemberTableState extends State<_MemberTable> {
                 ? 'No membership payments and no typed status'
                 : 'No fully-paid year from membership payments — typed status';
     final ColorScheme cs = Theme.of(context).colorScheme;
+    final Text statusText = Text(
+      status.isEmpty ? '—' : status,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: overdue ? cs.error : paymentsFilter != null ? cs.primary : null,
+            fontWeight: overdue ? FontWeight.bold : null,
+            decoration: paymentsFilter != null ? TextDecoration.underline : null,
+            decorationColor: overdue ? cs.error : cs.primary,
+          ),
+    );
     return SizedBox(
       width: width,
       child: Tooltip(
-        message: overdue ? '$source\nNot paid for ${now.year}' : source,
+        message: [
+          source,
+          if (overdue) 'Not paid for ${now.year}',
+          if (paymentsFilter != null) 'Click to view membership payments',
+        ].join('\n'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            status.isEmpty ? '—' : status,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: overdue ? cs.error : null,
-                  fontWeight: overdue ? FontWeight.bold : null,
+          child: paymentsFilter == null
+              ? statusText
+              : InkWell(
+                  onTap: () => context.go('/transactions', extra: paymentsFilter),
+                  child: statusText,
                 ),
-          ),
         ),
       ),
     );

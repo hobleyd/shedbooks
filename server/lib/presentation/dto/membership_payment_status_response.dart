@@ -28,6 +28,7 @@ class MembershipPaymentStatusResponse {
   /// Serialises to the API's JSON map.
   Map<String, dynamic> toJson() => {
         'paidThroughByMemberId': _status.paidThroughByMemberId,
+        'payerContactIdsByMemberId': _status.payerContactIdsByMemberId,
         'unmatchedPayers': _status.unmatchedPayers
             .map((u) => {
                   'contactId': u.contactId,

@@ -74,6 +74,10 @@ void main() {
       // Arrange
       final Map<String, dynamic> json = {
         'paidThroughByMemberId': {'m1': 2026, 'm2': 2027},
+        'payerContactIdsByMemberId': {
+          'm1': ['c1'],
+          'm2': ['c2', 'c9'],
+        },
         'unmatchedPayers': [
           {
             'contactId': 'c3',
@@ -93,6 +97,52 @@ void main() {
       expect(status.unmatchedPayers.single.contactName, 'D Hobley');
       expect(status.unmatchedPayers.single.totalCents, 6000);
       expect(status.unmatchedPayers.single.lastPaymentDate, DateTime(2026, 5, 1));
+      expect(status.payerContactIdsByMemberId, {
+        'm1': ['c1'],
+        'm2': ['c2', 'c9'],
+      });
+    });
+
+    test('treats a missing payerContactIdsByMemberId as empty', () {
+      // Arrange
+      final Map<String, dynamic> json = {
+        'paidThroughByMemberId': <String, dynamic>{},
+        'unmatchedPayers': <dynamic>[],
+      };
+
+      // Act
+      final MembershipPaymentStatus status = MembershipPaymentStatus.fromJson(json);
+
+      // Assert
+      expect(status.payerContactIdsByMemberId, isEmpty);
+    });
+  });
+
+  group('membershipTransactionsYear', () {
+    final DateTime now = DateTime(2026, 12, 19);
+
+    test('opens on the paid-through year', () {
+      // Arrange / Act
+      final int year = membershipTransactionsYear(2025, now);
+
+      // Assert
+      expect(year, 2025);
+    });
+
+    test('uses the current year when nothing is paid', () {
+      // Arrange / Act
+      final int year = membershipTransactionsYear(null, now);
+
+      // Assert
+      expect(year, 2026);
+    });
+
+    test('caps a future paid year at the current year', () {
+      // Arrange / Act
+      final int year = membershipTransactionsYear(2027, now);
+
+      // Assert
+      expect(year, 2026);
     });
   });
 }

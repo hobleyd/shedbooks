@@ -135,6 +135,7 @@ The annual membership fee per calendar year lives in `membership_fees` (migratio
 - **Matching**: contact name = member "First Last", ignoring case and repeated spaces. Paying contacts that match no member are listed in a banner on the Membership screen so the names can be fixed.
 - **Year rule** (`MembershipPaymentCalculator`): a payment counts towards its own calendar year, or the next year if paid on or after 1 October. Part payments add up; once a year's fee is reached any excess carries forward. A payment aimed at a later year abandons an unfinished earlier year. A year with no fee set can't be paid.
 - **Display** (`client/lib/utils/membership_status.dart`): FLM always shows FLM. Otherwise the paid year wins, and the typed `membership_status` is only a fallback. A member whose status is not FLM and not a year ≥ the current year is highlighted as overdue.
+- **Status link**: the response also carries `payerContactIdsByMemberId` (the contacts matched to each member). When a member has any, and the user can read Transactions, the Status cell links to `/transactions` with a `ContactGlFilter` extra (those contacts + the Membership GL and its children). It opens on the paid-through year, or the current year when nothing is paid or the paid year is in the future.
 - The stored `membership_status` is not updated, so CardDAV, O365 sync, import and backup still carry the typed value.
 
 ## Monthly Report → SharePoint Upload

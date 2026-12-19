@@ -15,6 +15,17 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+/// Label of the Membership income GL account. Credits coded to it or its
+/// child accounts are membership payments (mirrors the server's
+/// `MembershipPaymentCalculator.membershipGlLabel`).
+const String kMembershipGlLabel = '4-2010-90';
+
+/// The year the Transactions screen opens on when following a member's
+/// Status link: their paid-through year, or [now]'s year when they have
+/// none or it is in the future (that screen can't go past this year).
+int membershipTransactionsYear(int? paidThroughYear, DateTime now) =>
+    paidThroughYear == null || paidThroughYear > now.year ? now.year : paidThroughYear;
+
 /// Status value for a Full Life Member, who never pays and is never overdue.
 const String kLifeMemberStatus = 'FLM';
 

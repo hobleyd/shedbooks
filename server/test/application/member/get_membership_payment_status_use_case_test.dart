@@ -89,6 +89,10 @@ void main() {
 
     // Assert
     expect(result.paidThroughByMemberId, {'m1': 2026, 'm2': 2027});
+    expect(result.payerContactIdsByMemberId, {
+      'm1': ['c1'],
+      'm2': ['c2'],
+    });
     expect(result.unmatchedPayers, hasLength(1));
     final UnmatchedMembershipPayer u = result.unmatchedPayers.single;
     expect(u.contactId, 'c3');
@@ -113,6 +117,9 @@ void main() {
 
     // Assert
     expect(result.paidThroughByMemberId, {'m1': 2026});
+    expect(result.payerContactIdsByMemberId, {
+      'm1': ['c1', 'c9'],
+    });
     expect(result.unmatchedPayers, isEmpty);
   });
 
@@ -128,5 +135,8 @@ void main() {
 
     // Assert
     expect(result.paidThroughByMemberId, isEmpty);
+    expect(result.payerContactIdsByMemberId, {
+      'm1': ['c1'],
+    });
   });
 }

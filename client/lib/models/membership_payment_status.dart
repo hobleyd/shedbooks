@@ -47,22 +47,31 @@ class MembershipPaymentStatus {
   /// Latest fully-paid membership year per member id.
   final Map<String, int> paidThroughByMemberId;
 
+  /// Ids of the contacts whose membership payments are matched to each
+  /// member by name. Members with no matching payments are absent.
+  final Map<String, List<String>> payerContactIdsByMemberId;
+
   /// Paying contacts that match no member, by name.
   final List<UnmatchedMembershipPayer> unmatchedPayers;
 
   const MembershipPaymentStatus({
     required this.paidThroughByMemberId,
+    required this.payerContactIdsByMemberId,
     required this.unmatchedPayers,
   });
 
   /// An empty status — used when the payment data can't be loaded.
   static const MembershipPaymentStatus empty =
-      MembershipPaymentStatus(paidThroughByMemberId: {}, unmatchedPayers: []);
+      MembershipPaymentStatus(
+          paidThroughByMemberId: {}, payerContactIdsByMemberId: {}, unmatchedPayers: []);
 
   /// Parses the response body's JSON map.
   factory MembershipPaymentStatus.fromJson(Map<String, dynamic> json) => MembershipPaymentStatus(
         paidThroughByMemberId: (json['paidThroughByMemberId'] as Map<String, dynamic>)
             .map((k, v) => MapEntry(k, v as int)),
+        payerContactIdsByMemberId:
+            ((json['payerContactIdsByMemberId'] as Map<String, dynamic>?) ?? const {})
+                .map((k, v) => MapEntry(k, (v as List).cast<String>())),
         unmatchedPayers: (json['unmatchedPayers'] as List)
             .map((j) => UnmatchedMembershipPayer.fromJson(j as Map<String, dynamic>))
             .toList(),

@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import '../auth/auth_state.dart';
 import '../models/contact_entry.dart';
+import '../models/contact_gl_filter.dart';
 import '../models/gl_pair_filter.dart';
 import '../models/permission_page.dart';
 import '../screens/app_shell.dart';
@@ -107,6 +108,7 @@ GoRouter createRouter(AuthState authState, PermissionService permissionService) 
                 return TransactionsScreen(
                   initialContact: extra is ContactEntry ? extra : null,
                   initialGlPair: extra is GlPairFilter ? extra : null,
+                  initialContactGl: extra is ContactGlFilter ? extra : null,
                 );
               },
             ),

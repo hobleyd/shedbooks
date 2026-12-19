@@ -46,12 +46,17 @@ class MembershipPaymentStatus {
   /// (including those with no membership payments) are absent.
   final Map<String, int> paidThroughByMemberId;
 
+  /// Ids of the contacts whose membership payments count towards each
+  /// member, sorted. Members with no matching payments are absent.
+  final Map<String, List<String>> payerContactIdsByMemberId;
+
   /// Contacts with membership payments that match no member by name,
   /// ordered by contact name.
   final List<UnmatchedMembershipPayer> unmatchedPayers;
 
   const MembershipPaymentStatus({
     required this.paidThroughByMemberId,
+    required this.payerContactIdsByMemberId,
     required this.unmatchedPayers,
   });
 }
@@ -92,12 +97,18 @@ class GetMembershipPaymentStatusUseCase {
     }
 
     final Map<String, int> paidThrough = {};
+    final Map<String, List<String>> payerContactIds = {};
     final List<UnmatchedMembershipPayer> unmatched = [];
     paymentsByName.forEach((String name, List<MembershipPayment> group) {
       final List<Member>? matched = membersByName[name];
       if (matched == null) {
         unmatched.addAll(_unmatchedByContact(group));
         return;
+      }
+      final List<String> contactIds =
+          group.map((MembershipPayment p) => p.contactId).toSet().toList()..sort();
+      for (final Member m in matched) {
+        payerContactIds[m.id] = contactIds;
       }
       final int? year = MembershipPaymentCalculator.paidThroughYear(group, feesByYear);
       if (year == null) return;
@@ -107,7 +118,11 @@ class GetMembershipPaymentStatusUseCase {
     });
 
     unmatched.sort((a, b) => a.contactName.toLowerCase().compareTo(b.contactName.toLowerCase()));
-    return MembershipPaymentStatus(paidThroughByMemberId: paidThrough, unmatchedPayers: unmatched);
+    return MembershipPaymentStatus(
+      paidThroughByMemberId: paidThrough,
+      payerContactIdsByMemberId: payerContactIds,
+      unmatchedPayers: unmatched,
+    );
   }
 
   static Iterable<UnmatchedMembershipPayer> _unmatchedByContact(List<MembershipPayment> group) {

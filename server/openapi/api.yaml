@@ -372,7 +372,7 @@ components:
 
     MembershipPaymentStatus:
       type: object
-      required: [paidThroughByMemberId, unmatchedPayers]
+      required: [paidThroughByMemberId, payerContactIdsByMemberId, unmatchedPayers]
       properties:
         paidThroughByMemberId:
           type: object
@@ -384,6 +384,17 @@ components:
             Members with no fully-paid year are absent.
           additionalProperties:
             type: integer
+        payerContactIdsByMemberId:
+          type: object
+          description: >
+            Ids of the contacts whose membership payments are matched to each
+            member by name (more than one when duplicate contacts share the
+            name). Members with no matching payments are absent.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              format: uuid
         unmatchedPayers:
           type: array
           description: Contacts with membership payments whose name matches no member

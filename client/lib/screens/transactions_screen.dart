@@ -33,6 +33,7 @@ import '../models/bank_account_summary.dart';
 import '../models/contact_entry.dart';
 import '../models/entity_details.dart';
 import '../models/general_ledger_entry.dart';
+import '../models/contact_gl_filter.dart';
 import '../models/gl_pair_filter.dart';
 import '../models/permission_action.dart';
 import '../models/permission_page.dart';
@@ -55,8 +56,10 @@ import '../widgets/transactions_pdf_report.dart';
 class TransactionsScreen extends StatefulWidget {
   final ContactEntry? initialContact;
   final GlPairFilter? initialGlPair;
+  final ContactGlFilter? initialContactGl;
 
-  const TransactionsScreen({super.key, this.initialContact, this.initialGlPair});
+  const TransactionsScreen(
+      {super.key, this.initialContact, this.initialGlPair, this.initialContactGl});
 
   @override
   State<TransactionsScreen> createState() => _TransactionsScreenState();
@@ -80,6 +83,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   // ── Contact / GL search / year-view state ─────────────────────────────────
   ContactEntry? _searchContact;
   GlPairFilter? _searchGlPair;
+  ContactGlFilter? _searchContactGl;
   int _searchYear = DateTime.now().year;
   int _searchResetKey = 0;
 
@@ -139,6 +143,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     final now = DateTime.now();
     _viewMonth = DateTime(now.year, now.month);
     final glPair = widget.initialGlPair;
+    final ContactGlFilter? contactGl = widget.initialContactGl;
     final startOnMoneyOut = widget.initialContact != null;
     _tabController = TabController(
       length: 2,
@@ -152,6 +157,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     if (glPair != null) {
       _searchGlPair = glPair;
       _searchYear = now.year;
+    }
+    if (contactGl != null) {
+      _searchContactGl = contactGl;
+      _searchYear = contactGl.year;
     }
     _load();
   }
@@ -168,6 +177,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       setState(() {
         _searchContact = newContact;
         _searchGlPair = null;
+        _searchContactGl = null;
         _searchYear = DateTime.now().year;
         _tabController.index = 1;
       });
@@ -179,7 +189,21 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       setState(() {
         _searchGlPair = newPair;
         _searchContact = null;
+        _searchContactGl = null;
         _searchYear = DateTime.now().year;
+        _tabController.index = 0;
+      });
+    }
+
+    // A new filter object means a fresh navigation (rebuilds reuse the same
+    // extra), so re-apply it even if it equals the previous one.
+    final ContactGlFilter? newContactGl = widget.initialContactGl;
+    if (newContactGl != null && !identical(newContactGl, old.initialContactGl)) {
+      setState(() {
+        _searchContactGl = newContactGl;
+        _searchContact = null;
+        _searchGlPair = null;
+        _searchYear = newContactGl.year;
         _tabController.index = 0;
       });
     }
@@ -661,6 +685,33 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
   bool get _isSearchMode => _searchContact != null;
   bool get _isGlMode => _searchGlPair != null;
+  bool get _isContactGlMode => _searchContactGl != null;
+
+  /// Whether a year-long filtered view (contact, GL pair or contact + GL)
+  /// is shown instead of a month.
+  bool get _isYearMode => _isSearchMode || _isGlMode || _isContactGlMode;
+
+  /// What the year-long view is filtered to, e.g. a contact's name.
+  String get _yearModeSubject => _isContactGlMode
+      ? _searchContactGl!.title
+      : _isGlMode
+          ? _searchGlPair!.incomeGl.description
+          : _searchContact!.name;
+
+  /// The transactions shown: the year-long view's, or the viewed month's.
+  List<TransactionEntry> get _shownTransactions => _isContactGlMode
+      ? _searchContactGlResults
+      : _isGlMode
+          ? _searchGlResults
+          : _isSearchMode
+              ? _searchResults
+              : _viewMonthTransactions;
+
+  List<TransactionEntry> get _searchContactGlResults => _allTransactions
+      .where((t) =>
+          _searchContactGl!.matches(t.contactId, t.generalLedgerId) &&
+          t.transactionDate.startsWith('$_searchYear'))
+      .toList();
 
   List<TransactionEntry> get _searchResults => _allTransactions
       .where((t) =>
@@ -1060,18 +1111,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   void _generateTransactionsXlsx() {
-    final txns = _isGlMode
-        ? _searchGlResults
-        : _isSearchMode
-            ? _searchResults
-            : _viewMonthTransactions;
+    final txns = _shownTransactions;
     final moneyIn = txns.where((t) => t.isCredit).toList();
     final moneyOut = txns.where((t) => !t.isCredit).toList();
-    final periodLabel = _isGlMode
-        ? '${_searchGlPair!.incomeGl.description} $_searchYear'
-        : _isSearchMode
-            ? '${_searchContact!.name} $_searchYear'
-            : '${_monthNames[_viewMonth.month]} ${_viewMonth.year}';
+    final periodLabel = _isYearMode
+        ? '$_yearModeSubject $_searchYear'
+        : '${_monthNames[_viewMonth.month]} ${_viewMonth.year}';
 
     final excel = xls.Excel.createExcel();
     _writeTransactionSheet(excel, 'Money In', moneyIn);
@@ -1171,7 +1216,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   // ── Month transaction list ─────────────────────────────────────────────────
 
   Widget _buildMonthSection() {
-    final txns = _isGlMode ? _searchGlResults : _isSearchMode ? _searchResults : _viewMonthTransactions;
+    final txns = _shownTransactions;
     final moneyIn = txns.where((t) => t.isCredit).toList();
     final moneyOut = txns.where((t) => !t.isCredit).toList();
 
@@ -1182,7 +1227,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           padding: const EdgeInsets.only(top: 16),
           child: Row(
             children: [
-              if (_isSearchMode || _isGlMode) _buildYearNav() else _buildMonthNav(),
+              if (_isYearMode) _buildYearNav() else _buildMonthNav(),
               const Spacer(),
               _buildSearchBar(),
               const SizedBox(width: 8),
@@ -1264,7 +1309,11 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           return _contacts.where((c) => c.name.toLowerCase().contains(q));
         },
         onSelected: (contact) {
-          setState(() => _searchContact = contact);
+          setState(() {
+            _searchContact = contact;
+            _searchGlPair = null;
+            _searchContactGl = null;
+          });
           _tabController.animateTo(1);
         },
         fieldViewBuilder: (context, textController, focusNode, _) {
@@ -1278,13 +1327,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
               prefixIcon: const Icon(Icons.search, size: 18),
-              suffixIcon: (_isSearchMode || _isGlMode)
+              suffixIcon: _isYearMode
                   ? IconButton(
                       icon: const Icon(Icons.clear, size: 18),
                       tooltip: 'Clear search',
                       onPressed: () => setState(() {
                         _searchContact = null;
                         _searchGlPair = null;
+                        _searchContactGl = null;
                         _searchResetKey++;
                       }),
                     )
@@ -1328,9 +1378,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   Widget _buildYearNav() {
-    final title = _isGlMode
-        ? '${_searchGlPair!.incomeGl.description} — $_searchYear'
-        : '${_searchContact!.name} — $_searchYear';
+    final title = '$_yearModeSubject — $_searchYear';
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1424,11 +1472,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             t.splitGroupId == null ||
             t.splitGroupId != _editingSplitGroupId)
         .toList();
-    final String emptyMessage = _isGlMode
-        ? 'No transactions for ${_searchGlPair!.incomeGl.description} in $_searchYear.'
-        : _isSearchMode
-            ? 'No transactions for ${_searchContact!.name} in $_searchYear.'
-            : 'No transactions for this month.';
+    final String emptyMessage = _isYearMode
+        ? 'No transactions for $_yearModeSubject in $_searchYear.'
+        : 'No transactions for this month.';
     return PinnedFooterTable(
       header: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
@@ -1510,7 +1556,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   /// The add button, or the inline add form while adding; null in contact /
   /// GL search mode, where new transactions can't be added.
   Widget? _buildAddSection(bool isMoneyOut) {
-    if (_isSearchMode || _isGlMode) return null;
+    if (_isYearMode) return null;
     final bool canEdit =
         context.read<PermissionService>().canWritePage(PermissionPage.transactions);
 
