@@ -18,76 +18,145 @@
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+/// Fetches a valid access token, renewing it if needed. [forceRefresh]
+/// skips any cached token and asks the identity provider for a new one.
+/// Returns null when no token can be had without the user signing in again.
+typedef TokenRefresher = Future<String?> Function({required bool forceRefresh});
+
 /// HTTP client that attaches the access token to every request.
+///
+/// Access tokens expire (about an hour for Entra), but a page can stay open
+/// far longer — e.g. a form filled in slowly. So before each request the
+/// token is fetched through [TokenRefresher] (which renews it silently when
+/// it is close to expiry), and a 401 is retried once with a forced refresh.
+/// If that still fails, [reauthenticate] asks the user to sign in again
+/// without leaving the page and the request is retried with the new token,
+/// so an open form isn't lost. Only when the user declines (or that retry
+/// is also rejected) is the user signed out.
 class ApiClient {
   final String _baseUrl;
   final String? Function() _getToken;
+  final TokenRefresher? _refreshToken;
+  final Future<String?> Function()? _reauthenticate;
   final VoidCallback? _onUnauthorized;
+  final http.Client? _httpClient;
 
+  /// Creates a client for [baseUrl].
+  ///
+  /// [getToken] returns the current token; [refreshToken], when given, is
+  /// used to renew it before each request and after a 401.
+  /// [reauthenticate], when given, interactively signs the user in again
+  /// after a 401 that silent renewal couldn't fix, returning the new token
+  /// (null if the user declined). [httpClient] overrides the HTTP transport
+  /// (for tests).
   const ApiClient({
     required String baseUrl,
     required String? Function() getToken,
+    TokenRefresher? refreshToken,
+    Future<String?> Function()? reauthenticate,
     VoidCallback? onUnauthorized,
+    http.Client? httpClient,
   })  : _baseUrl = baseUrl,
         _getToken = getToken,
-        _onUnauthorized = onUnauthorized;
+        _refreshToken = refreshToken,
+        _reauthenticate = reauthenticate,
+        _onUnauthorized = onUnauthorized,
+        _httpClient = httpClient;
 
-  Map<String, String> _headers() {
-    final token = _getToken();
-    return {
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
+  /// Sends a GET request to [path].
+  Future<http.Response> get(String path) =>
+      _send('GET', path, const {'Content-Type': 'application/json'});
 
-  http.Response _handleResponse(http.Response response) {
+  /// Sends a POST request to [path] with [body].
+  Future<http.Response> post(String path, String body) =>
+      _send('POST', path, const {'Content-Type': 'application/json'},
+          body: body);
+
+  /// Sends a PUT request to [path] with [body].
+  Future<http.Response> put(String path, String body) =>
+      _send('PUT', path, const {'Content-Type': 'application/json'},
+          body: body);
+
+  /// Sends a DELETE request to [path].
+  Future<http.Response> delete(String path) =>
+      _send('DELETE', path, const {'Content-Type': 'application/json'});
+
+  /// Sends a POST request to [path] with raw [bytes] as the body.
+  Future<http.Response> postBytes(String path, List<int> bytes,
+          {Map<String, String>? headers}) =>
+      _send('POST', path,
+          {'Content-Type': 'application/octet-stream', ...?headers},
+          bytes: bytes);
+
+  Future<http.Response> _send(
+    String method,
+    String path,
+    Map<String, String> headers, {
+    String? body,
+    List<int>? bytes,
+  }) async {
+    String? token = await _currentToken(forceRefresh: false);
+    http.Response response =
+        await _sendOnce(method, path, headers, token, body, bytes);
+
+    if (response.statusCode == 401 && _refreshToken != null) {
+      final String? fresh = await _currentToken(forceRefresh: true);
+      if (fresh != null && fresh != token) {
+        token = fresh;
+        response = await _sendOnce(method, path, headers, token, body, bytes);
+      }
+    }
+
+    final Future<String?> Function()? reauthenticate = _reauthenticate;
+    if (response.statusCode == 401 && reauthenticate != null) {
+      final String? signedIn = await reauthenticate();
+      if (signedIn != null) {
+        response =
+            await _sendOnce(method, path, headers, signedIn, body, bytes);
+      }
+    }
+
     if (response.statusCode == 401) {
       _onUnauthorized?.call();
     }
     return response;
   }
 
-  /// Sends a GET request to [path].
-  Future<http.Response> get(String path) async {
-    final response =
-        await http.get(Uri.parse('$_baseUrl$path'), headers: _headers());
-    return _handleResponse(response);
+  Future<String?> _currentToken({required bool forceRefresh}) async {
+    final TokenRefresher? refresh = _refreshToken;
+    if (refresh != null) {
+      try {
+        final String? token = await refresh(forceRefresh: forceRefresh);
+        if (token != null) return token;
+      } catch (_) {
+        // Fall back to the token already held; a 401 will follow if it has
+        // expired, which signs the user out as before.
+      }
+    }
+    return _getToken();
   }
 
-  /// Sends a POST request to [path] with [body].
-  Future<http.Response> post(String path, String body) async {
-    final response = await http.post(Uri.parse('$_baseUrl$path'),
-        headers: _headers(), body: body);
-    return _handleResponse(response);
-  }
+  Future<http.Response> _sendOnce(
+    String method,
+    String path,
+    Map<String, String> headers,
+    String? token,
+    String? body,
+    List<int>? bytes,
+  ) async {
+    final http.Request request =
+        http.Request(method, Uri.parse('$_baseUrl$path'));
+    request.headers.addAll(headers);
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    if (body != null) request.body = body;
+    if (bytes != null) request.bodyBytes = bytes;
 
-  /// Sends a PUT request to [path] with [body].
-  Future<http.Response> put(String path, String body) async {
-    final response = await http.put(Uri.parse('$_baseUrl$path'),
-        headers: _headers(), body: body);
-    return _handleResponse(response);
-  }
-
-  /// Sends a DELETE request to [path].
-  Future<http.Response> delete(String path) async {
-    final response =
-        await http.delete(Uri.parse('$_baseUrl$path'), headers: _headers());
-    return _handleResponse(response);
-  }
-
-  /// Sends a POST request to [path] with raw [bytes] as the body.
-  Future<http.Response> postBytes(String path, List<int> bytes,
-      {Map<String, String>? headers}) async {
-    final token = _getToken();
-    final response = await http.post(
-      Uri.parse('$_baseUrl$path'),
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        if (token != null) 'Authorization': 'Bearer $token',
-        ...?headers,
-      },
-      body: bytes,
-    );
-    return _handleResponse(response);
+    final http.Client? injected = _httpClient;
+    final http.Client client = injected ?? http.Client();
+    try {
+      return await http.Response.fromStream(await client.send(request));
+    } finally {
+      if (injected == null) client.close();
+    }
   }
 }

@@ -32,6 +32,7 @@ extension type _MsalApp._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> handleRedirectPromise();
   external JSPromise<JSAny?> loginRedirect(JSAny request);
   external JSPromise<JSAny?> acquireTokenSilent(JSAny request);
+  external JSPromise<JSAny?> acquireTokenPopup(JSAny request);
   external JSPromise<JSAny?> logoutRedirect(JSAny request);
   external JSArray<JSAny?> getAllAccounts();
   external void setActiveAccount(JSAny? account);
@@ -64,7 +65,9 @@ class MsalResult {
 /// Thin dart:js_interop wrapper around Microsoft's msal-browser SDK (loaded
 /// via CDN in web/index.html): a redirect-based login, an [onLoad] that
 /// both completes a pending redirect and silently restores an existing
-/// session, and a redirect-based logout.
+/// session, [acquireTokenSilent] to keep the access token fresh,
+/// [acquireTokenPopup] to sign in again without leaving the page, and a
+/// redirect-based logout.
 class MsalWeb {
   final String clientId;
   final String tenantId;
@@ -107,20 +110,61 @@ class MsalWeb {
     final accounts = _app.getAllAccounts().toDart;
     if (accounts.isEmpty) return null;
 
-    final account = accounts.first;
-    _app.setActiveAccount(account);
+    _app.setActiveAccount(accounts.first);
+    return acquireTokenSilent(forceRefresh: false);
+  }
+
+  /// Returns an access token for the signed-in account without user
+  /// interaction. MSAL hands back its cached token while that is still
+  /// valid and renews it (using its refresh token) when it is close to
+  /// expiry; [forceRefresh] skips the cache — used after the server has
+  /// rejected a token. Returns null when there is no account or the session
+  /// can't be renewed silently (expired, revoked consent, etc.), i.e. the
+  /// user must sign in again.
+  Future<MsalResult?> acquireTokenSilent({required bool forceRefresh}) async {
+    final accounts = _app.getAllAccounts().toDart;
+    if (accounts.isEmpty) return null;
 
     final request = JSObject();
     request['scopes'] = [_scope.toJS].toJS;
-    request['account'] = account;
+    request['account'] = accounts.first;
+    request['forceRefresh'] = forceRefresh.toJS;
 
     try {
       final silentResult = await _app.acquireTokenSilent(request).toDart;
       if (silentResult == null) return null;
       return _toResult(silentResult as JSObject);
     } catch (_) {
-      // Silent refresh can fail (expired session, revoked consent, etc.) —
-      // treat as "not signed in" rather than surfacing an error.
+      return null;
+    }
+  }
+
+  /// Signs the user in again in a popup window, leaving this page — and any
+  /// half-filled form on it — untouched. Used when the session can no
+  /// longer be renewed silently. The popup lands on the app's redirect URI,
+  /// where web/index.html relays the response back here (MSAL 5's redirect
+  /// bridge) instead of starting the app.
+  ///
+  /// Must be called straight from a click handler, before any `await`:
+  /// browsers only allow a popup opened in direct response to a user
+  /// gesture, and MSAL opens the window synchronously inside this call.
+  /// Returns null if the window was blocked or closed, or sign-in failed.
+  Future<MsalResult?> acquireTokenPopup() async {
+    final request = JSObject();
+    request['scopes'] = [_scope.toJS].toJS;
+    final accounts = _app.getAllAccounts().toDart;
+    if (accounts.isNotEmpty) request['account'] = accounts.first;
+
+    try {
+      final result = await _app.acquireTokenPopup(request).toDart;
+      if (result == null) return null;
+      final raw = result as JSObject;
+      final JSObject? account = (raw as _MsalAuthResult).account;
+      if (account != null) _app.setActiveAccount(account);
+      return _toResult(raw);
+    } catch (e) {
+      // ignore: avoid_print
+      print('MSAL popup sign-in failed: $e');
       return null;
     }
   }

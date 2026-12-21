@@ -17,6 +17,44 @@
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.21.0/lib/msal-browser.min.js"></script>
 </head>
 <body>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // MSAL 5 popup sign-in (the "session expired" prompt) lands its popup
+    // back on this page. There, instead of starting the app, hand the
+    // response to the main window with MSAL's redirect bridge, which posts
+    // it on a BroadcastChannel and closes the popup. A popup response is
+    // recognised by MSAL's own request state (base64url JSON before the
+    // first "|"), whose meta.interactionType is "popup"; full-page redirect
+    // logins carry "redirect" and still start the app as before.
+    (function () {
+      function popupResponse() {
+        var parts = [window.location.hash.substring(1), window.location.search.substring(1)];
+        for (var i = 0; i < parts.length; i++) {
+          var state = new URLSearchParams(parts[i]).get('state');
+          if (!state) continue;
+          try {
+            var b64 = state.split('|')[0].replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            var lib = JSON.parse(new TextDecoder().decode(
+                Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); })));
+            if (lib && lib.meta && lib.meta.interactionType === 'popup') return true;
+          } catch (e) { /* not an MSAL state */ }
+        }
+        return false;
+      }
+
+      if (popupResponse()) {
+        var bridge = document.createElement('script');
+        bridge.src = 'https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.21.0/lib/redirect-bridge/msal-redirect-bridge.min.js';
+        bridge.onload = function () { msalRedirectBridge.broadcastResponseToMainFrame(); };
+        document.body.appendChild(bridge);
+        return;
+      }
+
+      var app = document.createElement('script');
+      app.src = 'flutter_bootstrap.js';
+      app.async = true;
+      document.body.appendChild(app);
+    })();
+  </script>
 </body>
 </html>

@@ -142,4 +142,55 @@ void main() {
       expect(authState.isAdmin, isFalse);
     });
   });
+
+  group('AuthState.updateAccessToken', () {
+    test('replaces the token without notifying when roles are unchanged', () {
+      // Arrange
+      final AuthState authState = AuthState();
+      authState.setSession(
+        accessToken: _fakeJwt({'roles': ['contributor'], 'n': 1}),
+        user: const AuthUser(),
+      );
+      int notifications = 0;
+      authState.addListener(() => notifications++);
+      final String renewed = _fakeJwt({'roles': ['contributor'], 'n': 2});
+
+      // Act
+      authState.updateAccessToken(renewed);
+
+      // Assert
+      expect(authState.accessToken, equals(renewed));
+      expect(notifications, equals(0));
+    });
+
+    test('notifies listeners when the renewed token carries a new role', () {
+      // Arrange
+      final AuthState authState = AuthState();
+      authState.setSession(
+        accessToken: _fakeJwt({'roles': ['viewer']}),
+        user: const AuthUser(),
+      );
+      int notifications = 0;
+      authState.addListener(() => notifications++);
+
+      // Act
+      authState.updateAccessToken(_fakeJwt({'roles': ['administrator']}));
+
+      // Assert
+      expect(authState.isAdmin, isTrue);
+      expect(notifications, equals(1));
+    });
+
+    test('is ignored when signed out', () {
+      // Arrange
+      final AuthState authState = AuthState();
+
+      // Act
+      authState.updateAccessToken(_fakeJwt({'roles': ['administrator']}));
+
+      // Assert
+      expect(authState.isAuthenticated, isFalse);
+      expect(authState.accessToken, isNull);
+    });
+  });
 }

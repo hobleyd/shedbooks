@@ -95,6 +95,19 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Replaces the access token with a renewed one for the same session.
+  ///
+  /// Listeners are only notified when the token's `roles` claim differs
+  /// from the old one (e.g. an administrator changed this user's role), so
+  /// routine renewals don't rebuild the app. Ignored when signed out, so a
+  /// renewal finishing after sign-out can't restore the session.
+  void updateAccessToken(String accessToken) {
+    if (_accessToken == null || accessToken == _accessToken) return;
+    final String oldRoles = jsonEncode(_payload?['roles']);
+    _accessToken = accessToken;
+    if (jsonEncode(_payload?['roles']) != oldRoles) notifyListeners();
+  }
+
   /// Clears the session and notifies listeners.
   void clearCredentials() {
     _accessToken = null;
