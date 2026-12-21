@@ -133,7 +133,7 @@ The kinds of membership an entity offers live in `membership_types` (migration 0
 
 - **Admin page**: **Membership Types** (`/admin/membership-types`, permission page `admin-membership-types`, administrator-only by default). A type assigned to active members can't be deleted (409).
 - **API**: `GET/POST /membership-types`, `PUT/DELETE /membership-types/{id}` (each type carries `memberCount`). The Membership screen reads `GET /members/membership-types`, which follows the Members page permission.
-- **Membership screen**: picked in the edit panel and shown in the row's expanded details. It is not a table column because the roster must fit 1100px wide (`membership_screen_training_test.dart`).
+- **Membership screen**: picked in the edit panel and shown in the table's Type column. To make room within the 1100px the roster must fit (`membership_screen_training_test.dart`), the table shows Wood Shop and Metal Shop training in a single Training column. The edit panel still has a separate picker for each shop.
 - **CardDAV** doesn't carry the type. A vCard PUT keeps the saved one. Import leaves it empty.
 - **Backup**: included as `membership_types` (soft-deleted rows too), restored before `members`. Restoring a backup taken before 072 keeps the current types and leaves members without one.
 

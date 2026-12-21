@@ -1159,8 +1159,9 @@ class _MembershipScreenState extends State<MembershipScreen> {
     }
   }
 
-  static String _trainingSortKey(_MemberRow r, String section) {
-    final int n = r.trainingIn(section).length;
+  /// Sorts the Training column by how many items the member is trained on.
+  static String _trainingSortKey(_MemberRow r) {
+    final int n = r.training.length;
     return n == 0 ? '' : n.toString().padLeft(4, '0');
   }
 
@@ -1179,9 +1180,8 @@ class _MembershipScreenState extends State<MembershipScreen> {
           7 => r.phoneCtrl.text,
           8 => r.dobCtrl.text,
           9 => r.emergencyNameCtrl.text,
-          // Training columns sort by how many items the member has.
-          10 => _trainingSortKey(r, kWoodShopSection),
-          11 => _trainingSortKey(r, kMetalShopSection),
+          10 => _trainingSortKey(r),
+          14 => MembershipTypeEntry.nameOf(_membershipTypes, r.membershipTypeId) ?? '',
           12 => r.gymWaiverCtrl.text,
           13 => r.o365SyncFailedAt != null
               ? _isoDate(r.o365SyncFailedAt!.toLocal())
@@ -1500,26 +1500,28 @@ const double _kFirstNameW = 96;
 const double _kLastNameW = 110;
 const double _kDateJoinedW = 82;
 const double _kStatusW = 60;
+const double _kTypeW = 100;
 const double _kPhoneW = 100;
 const double _kGymWaiverW = 82;
 const double _kO365W = 40;
 const double _kActionsW = 148;
 
-// The two training columns share whatever width is left after the fixed
-// columns, between these bounds, so the table fits the screen without
-// horizontal scrolling wherever the viewport allows.
+// The Training column (Wood Shop and Metal Shop combined) takes whatever
+// width is left after the fixed columns, between these bounds, so the table
+// fits the screen without horizontal scrolling wherever the viewport allows.
 const double _kTrainingMinW = 170;
-const double _kTrainingMaxW = 280;
+const double _kTrainingMaxW = 320;
 
 const double _kFixedColumnsW = _kExpandW +
     _kFirstNameW +
     _kLastNameW +
     _kDateJoinedW +
     _kStatusW +
+    _kTypeW +
     _kPhoneW +
     _kGymWaiverW +
     _kO365W +
-    _kActionsW; // 750
+    _kActionsW; // 850
 
 class _MemberTable extends StatefulWidget {
   final List<_MemberRow> rows;
@@ -1581,7 +1583,7 @@ class _MemberTableState extends State<_MemberTable> {
   double _trainingW = _kTrainingMinW;
 
   /// Total width of the table's columns.
-  double get _tableW => _kFixedColumnsW + 2 * _trainingW;
+  double get _tableW => _kFixedColumnsW + _trainingW;
 
   @override
   void dispose() {
@@ -1635,9 +1637,7 @@ class _MemberTableState extends State<_MemberTable> {
 
   // ── Shared cell helpers ────────────────────────────────────────────────────
 
-  /// The member's membership type name, or "—" when none is chosen (shown
-  /// in the expanded details — the main table has no room for a column at
-  /// the 1100px width it must fit).
+  /// The member's membership type name, or "—" when none is chosen.
   Widget _typeCell(BuildContext context, _MemberRow row, double width) {
     final String? name =
         MembershipTypeEntry.nameOf(widget.membershipTypes, row.membershipTypeId);
@@ -1874,13 +1874,23 @@ class _MemberTableState extends State<_MemberTable> {
     );
   }
 
-  /// The equipment a member is trained on, one pill per item showing the
-  /// equipment and the date trained. Display only — not tappable.
-  /// [legacyInduction] is the old single per-shop induction date (ISO), shown
-  /// as an outlined pill so dates recorded before per-equipment training
-  /// stay visible.
-  Widget _trainingCell(BuildContext context, List<EquipmentTraining> training,
-      String? legacyInduction, double width) {
+  /// The Wood Shop then Metal Shop equipment a member is trained on, one
+  /// pill per item showing the equipment and the date trained. Display only
+  /// — not tappable. The legacy per-shop induction dates are shown as
+  /// outlined pills so dates recorded before per-equipment training stay
+  /// visible.
+  Widget _trainingCell(BuildContext context, _MemberRow row, double width) {
+    final List<EquipmentTraining> training = [
+      ...row.trainingIn(kWoodShopSection),
+      ...row.trainingIn(kMetalShopSection),
+    ];
+    final List<(String, String)> inductions = [
+      for (final (String label, String? date) in [
+        ('Wood induction', row.woodworkingInduction),
+        ('Metal induction', row.metalworkingInduction),
+      ])
+        if (date != null && date.isNotEmpty) (label, date),
+    ];
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextStyle? style = Theme.of(context).textTheme.bodySmall;
 
@@ -1917,8 +1927,7 @@ class _MemberTableState extends State<_MemberTable> {
       );
     }
 
-    final bool hasLegacy = legacyInduction != null && legacyInduction.isNotEmpty;
-    if (training.isEmpty && !hasLegacy) {
+    if (training.isEmpty && inductions.isEmpty) {
       return SizedBox(
         width: width,
         child: Padding(
@@ -1937,8 +1946,8 @@ class _MemberTableState extends State<_MemberTable> {
           children: [
             for (final EquipmentTraining t in training)
               pill(t.equipment.label, _isoToDisplay(t.trainedOn), filled: true),
-            if (hasLegacy)
-              pill('Induction', _isoToDisplay(legacyInduction), filled: false),
+            for (final (String label, String date) in inductions)
+              pill(label, _isoToDisplay(date), filled: false),
           ],
         ),
       ),
@@ -2344,9 +2353,9 @@ class _MemberTableState extends State<_MemberTable> {
         _headerCell(context, 'Last Name', 1, _kLastNameW),
         _headerCell(context, 'Date Joined', 2, _kDateJoinedW),
         _headerCell(context, 'Status', 3, _kStatusW),
+        _headerCell(context, 'Type', 14, _kTypeW),
         _headerCell(context, 'Phone', 7, _kPhoneW),
-        _headerCell(context, 'Woodworking', 10, _trainingW),
-        _headerCell(context, 'Metalworking', 11, _trainingW),
+        _headerCell(context, 'Training', 10, _trainingW),
         _headerCell(context, 'Gym Waiver', 12, _kGymWaiverW),
         _headerCell(context, 'O365', 13, _kO365W),
         const SizedBox(width: _kActionsW),
@@ -2406,11 +2415,9 @@ class _MemberTableState extends State<_MemberTable> {
                 _readCell(context, row.lastNameCtrl, _kLastNameW),
                 _readCell(context, row.dateJoinedCtrl, _kDateJoinedW),
                 _statusCell(context, row, _kStatusW),
+                _typeCell(context, row, _kTypeW),
                 _readPhoneCell(context, row.phoneCtrl, _kPhoneW),
-                _trainingCell(context, row.trainingIn(kWoodShopSection),
-                    row.woodworkingInduction, _trainingW),
-                _trainingCell(context, row.trainingIn(kMetalShopSection),
-                    row.metalworkingInduction, _trainingW),
+                _trainingCell(context, row, _trainingW),
                 _readDateCell(context, row.gymWaiverCtrl, _kGymWaiverW),
                 _o365StatusCell(context, row, _kO365W),
                 SizedBox(
@@ -2499,8 +2506,6 @@ class _MemberTableState extends State<_MemberTable> {
                       _subLabel(context, 'Date of Birth', 110),
                       const SizedBox(width: 12),
                       _subLabel(context, 'Emergency Contact', 180),
-                      const SizedBox(width: 12),
-                      _subLabel(context, 'Membership Type', 130),
                     ],
                   ),
                   const SizedBox(height: 2),
@@ -2540,8 +2545,6 @@ class _MemberTableState extends State<_MemberTable> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      _typeCell(context, row, 130),
                     ],
                   ),
                 ],
@@ -2556,7 +2559,7 @@ class _MemberTableState extends State<_MemberTable> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        _trainingW = ((constraints.maxWidth - _kFixedColumnsW) / 2)
+        _trainingW = (constraints.maxWidth - _kFixedColumnsW)
             .clamp(_kTrainingMinW, _kTrainingMaxW)
             .floorToDouble();
         return _buildTable(context);

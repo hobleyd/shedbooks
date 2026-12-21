@@ -143,7 +143,7 @@ void main() {
       // Assert
       expect(find.text('Band Saw - 14 inch'), findsOneWidget);
       expect(find.text('01/10/2026'), findsOneWidget);
-      expect(find.text('Induction'), findsOneWidget);
+      expect(find.text('Metal induction'), findsOneWidget);
       expect(find.text('05/03/2024'), findsOneWidget);
       expect(find.text('Drill Press - Bench'), findsNothing);
       // Pills are display-only: no tap target wraps the equipment name.
@@ -162,7 +162,10 @@ void main() {
 
       // Assert
       expect(find.text('Role'), findsNothing);
-      expect(find.text('Woodworking'), findsOneWidget);
+      expect(find.text('Training'), findsOneWidget);
+      expect(find.text('Woodworking'), findsNothing);
+      expect(find.text('Metalworking'), findsNothing);
+      expect(find.text('Type'), findsOneWidget);
       // The table only adds a horizontal scroll view when it doesn't fit.
       final Iterable<ScrollableState> scrollingSideways = tester
           .stateList<ScrollableState>(find.byType(Scrollable))
@@ -218,18 +221,13 @@ void main() {
   });
 
   group('MembershipScreen membership type', () {
-    testWidgets('expanding a member shows their membership type',
+    testWidgets('the table shows each member\'s membership type',
         (WidgetTester tester) async {
-      // Arrange
+      // Arrange / Act
       await pumpScreen(tester);
-      expect(find.text('Honorary'), findsNothing);
-
-      // Act
-      await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded));
-      await tester.pumpAndSettle();
 
       // Assert
-      expect(find.text('Membership Type'), findsOneWidget);
+      expect(find.text('Type'), findsOneWidget);
       expect(find.text('Honorary'), findsOneWidget);
     });
 
