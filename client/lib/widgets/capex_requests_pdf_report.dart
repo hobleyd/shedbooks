@@ -81,9 +81,9 @@ class CapexRequestsPdfReport {
       : '${status[0].toUpperCase()}${status.substring(1)}';
 
   /// ISO "yyyy-mm-dd" → "dd/mm/yyyy"; anything else is returned unchanged,
-  /// and null becomes an em dash.
+  /// and null becomes an dash.
   static String formatDate(String? iso) {
-    if (iso == null || iso.isEmpty) return '—';
+    if (iso == null || iso.isEmpty) return '-';
     final List<String> parts = iso.split('-');
     return parts.length == 3 ? '${parts[2]}/${parts[1]}/${parts[0]}' : iso;
   }
@@ -109,7 +109,7 @@ class CapexRequestsPdfReport {
       CapexRequestEntry r, String Function(int) formatCents) {
     final int? delta = r.invoiceDeltaCents;
     final String invoiceText = r.invoiceNumber == null
-        ? '—'
+        ? '-'
         : delta == null
             ? r.invoiceNumber!
             : '${r.invoiceNumber!}\n${delta >= 0 ? '+' : '-'}${formatCents(delta.abs())}';
@@ -120,7 +120,7 @@ class CapexRequestsPdfReport {
         _cell(r.preparedByName),
         _cell(r.description),
         _cell(formatCents(r.totalAmountCents), align: pw.TextAlign.right),
-        _cell(r.actualSpentCents == null ? '—' : formatCents(r.actualSpentCents!),
+        _cell(r.actualSpentCents == null ? '-' : formatCents(r.actualSpentCents!),
             align: pw.TextAlign.right),
         _cell(invoiceText,
             color: delta == null

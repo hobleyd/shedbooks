@@ -45,7 +45,7 @@ void main() {
     test('formatDate converts ISO to dd/mm/yyyy and null to a dash', () {
       // Arrange / Act / Assert
       expect(CapexRequestsPdfReport.formatDate('2026-12-22'), '22/12/2026');
-      expect(CapexRequestsPdfReport.formatDate(null), '—');
+      expect(CapexRequestsPdfReport.formatDate(null), '-');
     });
 
     test('statusLabel capitalises the status', () {

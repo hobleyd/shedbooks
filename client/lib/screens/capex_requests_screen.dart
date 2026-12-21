@@ -35,6 +35,7 @@ import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
 import '../utils/read_only_field.dart';
+import '../widgets/capex_request_form_pdf.dart';
 import '../widgets/capex_requests_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
@@ -254,6 +255,17 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
     );
   }
 
+  /// Prints [entry]'s filled CER form.
+  Future<void> _printForm(CapexRequestEntry entry) async {
+    final ReferenceDataCache cache = context.read<ReferenceDataCache>();
+    await cache.ensureEntityDetailsLoaded();
+    await CapexRequestFormPdf.generateAndPrint(
+      request: entry,
+      entity: cache.entityDetails,
+      formatCents: Formatters.formatCents,
+    );
+  }
+
   void _showSnackbar(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -332,7 +344,7 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
             _sortHeader('Invoice', 7, width: 120, alignment: Alignment.centerRight),
             _sortHeader('Status', 5, width: 100, alignment: Alignment.center),
             _sortHeader('Executed', 6, width: 90, alignment: Alignment.center),
-            const SizedBox(width: 232),
+            const SizedBox(width: 272),
           ],
         ),
       ),
@@ -438,7 +450,7 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
             ),
           ),
           SizedBox(
-            width: 232,
+            width: 272,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -448,6 +460,11 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
                       size: 18),
                   tooltip: canEditEntry ? 'Edit' : 'View',
                   onPressed: () => _openDialog(existing: entry),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.print_outlined, size: 18),
+                  tooltip: 'Print CER Form',
+                  onPressed: () => _printForm(entry),
                 ),
                 if (canApproveReject && entry.isPending) ...[
                   IconButton(
