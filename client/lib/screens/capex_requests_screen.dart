@@ -20,6 +20,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
 import '../auth/auth_state.dart';
@@ -30,7 +33,10 @@ import '../models/permission_page.dart';
 import '../services/api_client.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
+import '../utils/formatters.dart';
 import '../utils/read_only_field.dart';
+import '../widgets/capex_requests_pdf_report.dart';
+import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
 
 /// Capital Expenditure Requests screen — the club's paper CER form, digitised.
@@ -222,6 +228,32 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
     }
   }
 
+  /// Downloads the requests, in the current sort order, as a printable PDF.
+  Future<void> _generatePdf() async {
+    final ReferenceDataCache cache = context.read<ReferenceDataCache>();
+    await cache.ensureEntityDetailsLoaded();
+    final String generated = Formatters.formatDateShort(DateTime.now());
+    final pw.Document doc = pw.Document(title: 'Capital Expenditure Requests');
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4.landscape,
+      margin: const pw.EdgeInsets.all(30),
+      footer: (ctx) => PdfReportComponents.pageFooter(ctx, generated),
+      build: (ctx) => [
+        PdfReportComponents.entityHeader(cache.entityDetails),
+        ...CapexRequestsPdfReport.build(
+          requests: _requests,
+          asOf: generated,
+          formatCents: Formatters.formatCents,
+        ),
+      ],
+    ));
+    final String stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    await Printing.sharePdf(
+      bytes: await doc.save(),
+      filename: 'capex-requests-$stamp.pdf',
+    );
+  }
+
   void _showSnackbar(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -247,6 +279,12 @@ class _CapexRequestsScreenState extends State<CapexRequestsScreen> {
                   onPressed: _load,
                   tooltip: 'Refresh',
                 ),
+                if (_loadError == null)
+                  IconButton(
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    tooltip: 'Download Capex Requests PDF',
+                    onPressed: _generatePdf,
+                  ),
               ],
             ],
           ),
