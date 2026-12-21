@@ -78,6 +78,14 @@ void main() {
             }),
             200);
       }
+      if (path == '/members/membership-types') {
+        return http.Response(
+            jsonEncode([
+              {'id': 't-hon', 'name': 'Honorary', 'memberCount': 1},
+              {'id': 't-ord', 'name': 'Ordinary', 'memberCount': 0},
+            ]),
+            200);
+      }
       if (path == '/members/training-equipment') {
         return http.Response(jsonEncode([bandSaw, drillPress, lathe]), 200);
       }
@@ -88,6 +96,7 @@ void main() {
                 'id': 'm1',
                 'firstName': 'Ada',
                 'lastName': 'Lovelace',
+                'membershipTypeId': 't-hon',
                 'metalworkingInduction': '2024-03-05',
                 'etag': 'e1',
                 'equipmentTraining': [
@@ -205,6 +214,48 @@ void main() {
           sent[1].$2! as Map<String, dynamic>;
       expect(trainingBody['assetIds'], unorderedEquals(['a-saw', 'a-drill']));
       expect(trainingBody['trainedOn'], today);
+    });
+  });
+
+  group('MembershipScreen membership type', () {
+    testWidgets('expanding a member shows their membership type',
+        (WidgetTester tester) async {
+      // Arrange
+      await pumpScreen(tester);
+      expect(find.text('Honorary'), findsNothing);
+
+      // Act
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded));
+      await tester.pumpAndSettle();
+
+      // Assert
+      expect(find.text('Membership Type'), findsOneWidget);
+      expect(find.text('Honorary'), findsOneWidget);
+    });
+
+    testWidgets('choosing a type in the edit panel saves its id, and None '
+        'clears it', (WidgetTester tester) async {
+      // Arrange
+      await pumpScreen(tester);
+      await http.runWithClient(() async {
+        await tester.tap(find.byTooltip('Edit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Honorary'), findsOneWidget);
+
+        // Act — change to Ordinary and save.
+        await tester.tap(find.text('Honorary'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ordinary').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      // Assert
+      expect(sent.map((r) => r.$1), ['PUT /members/m1']);
+      expect((sent.single.$2! as Map<String, dynamic>)['membershipTypeId'], 't-ord');
     });
   });
 }

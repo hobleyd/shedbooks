@@ -128,6 +128,15 @@ The annual membership fee per calendar year lives in `membership_fees` (migratio
 - **API**: `GET /membership-fees` (newest first); `PUT /membership-fees/{year}` with `{feeCents}` creates (201) or replaces (200) that year's fee; `DELETE /membership-fees/{year}` soft-deletes it.
 - **Backup**: included as `membership_fees`. Restoring a backup taken before 071 leaves the current fees untouched.
 
+## Membership Types
+The kinds of membership an entity offers live in `membership_types` (migration 072: `name`, unique ignoring case among active rows, soft-deleted). Each member's choice is `members.membership_type_id` (nullable). A composite FK `(membership_type_id, entity_id)` → `membership_types (id, entity_id)` stops a member pointing at another entity's type, and `CreateMemberUseCase` / `UpdateMemberUseCase` also reject deleted or unknown types (`validateMembershipType`). The migration seeded Ordinary, Active Life, Non-active Life, Honorary and Associate for every entity that existed when it ran. Entities created later start with none.
+
+- **Admin page**: **Membership Types** (`/admin/membership-types`, permission page `admin-membership-types`, administrator-only by default). A type assigned to active members can't be deleted (409).
+- **API**: `GET/POST /membership-types`, `PUT/DELETE /membership-types/{id}` (each type carries `memberCount`). The Membership screen reads `GET /members/membership-types`, which follows the Members page permission.
+- **Membership screen**: picked in the edit panel and shown in the row's expanded details. It is not a table column because the roster must fit 1100px wide (`membership_screen_training_test.dart`).
+- **CardDAV** doesn't carry the type. A vCard PUT keeps the saved one. Import leaves it empty.
+- **Backup**: included as `membership_types` (soft-deleted rows too), restored before `members`. Restoring a backup taken before 072 keeps the current types and leaves members without one.
+
 ### Membership payment status (Membership screen's Status column)
 `GET /members/membership-payments` (Members page read) returns each member's latest fully-paid year plus `unmatchedPayers`. Computed on every request, never stored.
 
@@ -176,6 +185,7 @@ Three roles managed as Entra ID App Roles and enforced on both server and client
   *list* and CRUD stay administrator-only)
 - Audit log (`/admin/audit-log`)
 - Membership fees (`/membership-fees/*`)
+- Membership types (`/membership-types/*`, except `GET /members/membership-types`)
 - Backup/restore (`/admin/backup`, `/admin/restore`)
 
 **Server enforcement**: `server/lib/presentation/middleware/role_guard.dart` provides

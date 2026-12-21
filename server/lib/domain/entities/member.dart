@@ -41,6 +41,9 @@ class Member {
   /// Raw membership status string as stored in source data.
   final String? membershipStatus;
 
+  /// The member's [MembershipType] id, or null when none has been chosen.
+  final String? membershipTypeId;
+
   /// Street address.
   final String? streetAddress;
 
@@ -126,6 +129,7 @@ class Member {
     required this.lastName,
     this.dateJoined,
     this.membershipStatus,
+    this.membershipTypeId,
     this.streetAddress,
     this.poBox,
     this.email,

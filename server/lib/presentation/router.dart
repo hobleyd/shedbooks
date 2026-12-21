@@ -50,6 +50,7 @@ import '../infrastructure/repositories/postgres_entity_details_repository.dart';
 import '../infrastructure/repositories/postgres_gst_rate_repository.dart';
 import '../infrastructure/repositories/postgres_membership_fee_repository.dart';
 import '../infrastructure/repositories/postgres_membership_payment_repository.dart';
+import '../infrastructure/repositories/postgres_membership_type_repository.dart';
 import '../infrastructure/repositories/postgres_transaction_repository.dart';
 import '../application/aba_sequence/get_next_aba_sequence_use_case.dart';
 import '../application/audit/list_audit_entries_use_case.dart';
@@ -92,6 +93,10 @@ import '../application/member/get_membership_payment_status_use_case.dart';
 import '../application/membership_fee/delete_membership_fee_use_case.dart';
 import '../application/membership_fee/list_membership_fees_use_case.dart';
 import '../application/membership_fee/set_membership_fee_use_case.dart';
+import '../application/membership_type/create_membership_type_use_case.dart';
+import '../application/membership_type/delete_membership_type_use_case.dart';
+import '../application/membership_type/list_membership_types_use_case.dart';
+import '../application/membership_type/update_membership_type_use_case.dart';
 import '../application/bank_import/get_bank_imports_use_case.dart';
 import '../application/bank_import/save_bank_imports_use_case.dart';
 import '../application/budget/confirm_budget_import_use_case.dart';
@@ -193,6 +198,7 @@ import 'handlers/general_ledger_handler.dart';
 import 'handlers/gst_rate_handler.dart';
 import 'handlers/membership_fee_handler.dart';
 import 'handlers/membership_payment_handler.dart';
+import 'handlers/membership_type_handler.dart';
 import 'handlers/roles_handler.dart';
 import 'middleware/audit_middleware.dart';
 import 'middleware/cors_middleware.dart';
@@ -293,6 +299,15 @@ Handler buildRouter({
     set: SetMembershipFeeUseCase(membershipFeeRepository),
     delete: DeleteMembershipFeeUseCase(membershipFeeRepository),
     repository: membershipFeeRepository,
+  );
+
+  final membershipTypeRepository = PostgresMembershipTypeRepository(pool);
+  final membershipTypeHandler = MembershipTypeHandler(
+    list: ListMembershipTypesUseCase(membershipTypeRepository),
+    create: CreateMembershipTypeUseCase(membershipTypeRepository),
+    update: UpdateMembershipTypeUseCase(membershipTypeRepository),
+    delete: DeleteMembershipTypeUseCase(membershipTypeRepository),
+    repository: membershipTypeRepository,
   );
 
   final bankAccountRepository = PostgresBankAccountRepository(pool, fieldEncryptor);
@@ -426,10 +441,10 @@ Handler buildRouter({
     ),
   );
   final memberHandler = MemberHandler(
-    create: CreateMemberUseCase(memberRepository, memberO365AutoSync),
+    create: CreateMemberUseCase(memberRepository, membershipTypeRepository, memberO365AutoSync),
     get: GetMemberUseCase(memberRepository),
     list: ListMembersUseCase(memberRepository),
-    update: UpdateMemberUseCase(memberRepository, memberO365AutoSync),
+    update: UpdateMemberUseCase(memberRepository, membershipTypeRepository, memberO365AutoSync),
     delete: DeleteMemberUseCase(memberRepository),
     // Bulk import intentionally does not auto-sync — hundreds of inline
     // Graph calls in one request would risk a proxy timeout. Imported rows
@@ -492,8 +507,8 @@ Handler buildRouter({
   final cardDavHandler = CardDavHandler(
     list: ListMembersUseCase(memberRepository),
     get: GetMemberUseCase(memberRepository),
-    create: CreateMemberUseCase(memberRepository, memberO365AutoSync),
-    update: UpdateMemberUseCase(memberRepository, memberO365AutoSync),
+    create: CreateMemberUseCase(memberRepository, membershipTypeRepository, memberO365AutoSync),
+    update: UpdateMemberUseCase(memberRepository, membershipTypeRepository, memberO365AutoSync),
     delete: DeleteMemberUseCase(memberRepository),
     pathPrefix: cardDavPathPrefix,
   );
@@ -565,6 +580,8 @@ Handler buildRouter({
         _authed(_gstRateRouter(gstRateHandler, rolePermissionRepository)))
     ..mount('/membership-fees',
         _authed(_membershipFeeRouter(membershipFeeHandler, rolePermissionRepository)))
+    ..mount('/membership-types',
+        _authed(_membershipTypeRouter(membershipTypeHandler, rolePermissionRepository)))
     ..mount('/contacts',
         _authed(_contactRouter(contactHandler, rolePermissionRepository)))
     ..mount('/transactions',
@@ -588,7 +605,8 @@ Handler buildRouter({
     ..mount('/budgets',
         _authed(_budgetRouter(budgetHandler, rolePermissionRepository)))
     ..mount('/members',
-        _authed(_memberRouter(memberHandler, membershipPaymentHandler, rolePermissionRepository)))
+        _authed(_memberRouter(
+            memberHandler, membershipPaymentHandler, membershipTypeHandler, rolePermissionRepository)))
     ..mount('/assets',
         _authed(_assetRouter(assetHandler, rolePermissionRepository)))
     ..mount('/capex-requests',
@@ -789,6 +807,17 @@ Router _membershipFeeRouter(MembershipFeeHandler h, IRolePermissionRepository pe
     ..delete('/<year>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
 }
 
+// Administrators only by default (Membership Types admin page). The
+// Membership screen reads the list via GET /members/membership-types.
+Router _membershipTypeRouter(MembershipTypeHandler h, IRolePermissionRepository permissions) {
+  const page = PermissionPage.adminMembershipTypes;
+  return Router()
+    ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
+    ..post('/', _page(permissions, page, PermissionAccess.write, h.handleCreate))
+    ..put('/<id>', _pageId(permissions, page, PermissionAccess.write, h.handleUpdate))
+    ..delete('/<id>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
+}
+
 // Backs the Transactions page's bank-statement "Import" menu — not a page of
 // its own (no dedicated client route), so it's action- rather than
 // page-guarded.
@@ -903,13 +932,18 @@ Router _budgetRouter(BudgetHandler h, IRolePermissionRepository permissions) {
 Router _memberRouter(
   MemberHandler h,
   MembershipPaymentHandler payments,
+  MembershipTypeHandler membershipTypes,
   IRolePermissionRepository permissions,
 ) {
   const page = PermissionPage.members;
   return Router()
-    // Before /<id> so it isn't taken for a member id.
+    // Before /<id> so they aren't taken for a member id.
     ..get('/membership-payments',
         _page(permissions, page, PermissionAccess.read, payments.handleGet))
+    // The type list for the Membership screen's picker, under the Members
+    // page's permission (the /membership-types admin page is admin-only).
+    ..get('/membership-types',
+        _page(permissions, page, PermissionAccess.read, membershipTypes.handleList))
     ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
     ..post('/', _page(permissions, page, PermissionAccess.write, h.handleCreate))
     ..post('/import', _page(permissions, page, PermissionAccess.write, h.handleImport))

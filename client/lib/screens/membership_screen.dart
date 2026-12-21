@@ -33,6 +33,7 @@ import '../models/contact_gl_filter.dart';
 import '../models/equipment_training.dart';
 import '../models/member_entry.dart';
 import '../models/membership_payment_status.dart';
+import '../models/membership_type_entry.dart';
 import '../models/permission_action.dart';
 import '../models/permission_page.dart';
 import '../services/api_client.dart';
@@ -86,6 +87,10 @@ class _MemberRow {
   final FocusNode firstNameFocus;
   final FocusNode lastNameFocus;
 
+  /// Selected membership type id, or null for none (edited by a dropdown,
+  /// so a plain field rather than a controller).
+  String? membershipTypeId;
+
   // Read-only/derived — set by the server, not editable here, so plain
   // fields rather than controllers (no dirty-check/toRequestJson/reset).
   final DateTime? o365SyncedAt;
@@ -126,6 +131,7 @@ class _MemberRow {
   final String _origFirstName;
   final String _origDateJoined;
   final String _origStatus;
+  final String? _origMembershipTypeId;
   final String _origStreet;
   final String _origPoBox;
   final String _origEmail;
@@ -152,6 +158,7 @@ class _MemberRow {
         gymWaiverCtrl = TextEditingController(),
         firstNameFocus = FocusNode(),
         lastNameFocus = FocusNode(),
+        membershipTypeId = null,
         o365SyncedAt = null,
         o365SyncFailedAt = null,
         o365MailboxUpn = null,
@@ -164,6 +171,7 @@ class _MemberRow {
         _origFirstName = '',
         _origDateJoined = '',
         _origStatus = '',
+        _origMembershipTypeId = null,
         _origStreet = '',
         _origPoBox = '',
         _origEmail = '',
@@ -197,6 +205,7 @@ class _MemberRow {
             TextEditingController(text: _isoToDisplay(e.gymWaiver ?? '')),
         firstNameFocus = FocusNode(),
         lastNameFocus = FocusNode(),
+        membershipTypeId = e.membershipTypeId,
         o365SyncedAt = e.o365SyncedAt,
         o365SyncFailedAt = e.o365SyncFailedAt,
         o365MailboxUpn = e.o365MailboxUpn,
@@ -210,6 +219,7 @@ class _MemberRow {
         _origFirstName = e.firstName,
         _origDateJoined = _isoToDisplay(e.dateJoined ?? ''),
         _origStatus = e.membershipStatus ?? '',
+        _origMembershipTypeId = e.membershipTypeId,
         _origStreet = e.streetAddress ?? '',
         _origPoBox = e.poBox ?? '',
         _origEmail = e.email ?? '',
@@ -226,6 +236,7 @@ class _MemberRow {
       firstNameCtrl.text != _origFirstName ||
       dateJoinedCtrl.text != _origDateJoined ||
       statusCtrl.text != _origStatus ||
+      membershipTypeId != _origMembershipTypeId ||
       streetCtrl.text != _origStreet ||
       poBoxCtrl.text != _origPoBox ||
       emailCtrl.text != _origEmail ||
@@ -255,6 +266,7 @@ class _MemberRow {
         'membershipStatus': statusCtrl.text.trim().isEmpty
             ? null
             : statusCtrl.text.trim(),
+        'membershipTypeId': membershipTypeId,
         'streetAddress':
             streetCtrl.text.trim().isEmpty ? null : streetCtrl.text.trim(),
         'poBox': poBoxCtrl.text.trim().isEmpty ? null : poBoxCtrl.text.trim(),
@@ -281,6 +293,7 @@ class _MemberRow {
     firstNameCtrl.text = _origFirstName;
     dateJoinedCtrl.text = _origDateJoined;
     statusCtrl.text = _origStatus;
+    membershipTypeId = _origMembershipTypeId;
     streetCtrl.text = _origStreet;
     poBoxCtrl.text = _origPoBox;
     emailCtrl.text = _origEmail;
@@ -323,6 +336,7 @@ class MembershipScreen extends StatefulWidget {
 class _MembershipScreenState extends State<MembershipScreen> {
   List<_MemberRow> _rows = [];
   List<TrainingEquipment> _equipment = [];
+  List<MembershipTypeEntry> _membershipTypes = [];
   MembershipPaymentStatus _payments = MembershipPaymentStatus.empty;
   String? _paymentsError;
   bool _loading = true;
@@ -362,6 +376,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
             data.map((e) => MemberEntry.fromJson(e as Map<String, dynamic>)).toList();
         final newRows = entries.map(_MemberRow.fromEntry).toList();
         final equipment = await _loadEquipment(client);
+        final List<MembershipTypeEntry> membershipTypes = await _loadMembershipTypes(client);
         final (MembershipPaymentStatus payments, String? paymentsError) =
             await _loadPayments(client);
         for (final _MemberRow r in newRows) {
@@ -371,6 +386,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
         if (mounted) {
           setState(() {
             _equipment = equipment;
+            _membershipTypes = membershipTypes;
             _payments = payments;
             _paymentsError = paymentsError;
             for (final r in _rows) {
@@ -428,6 +444,21 @@ class _MembershipScreenState extends State<MembershipScreen> {
           .toList();
     } catch (_) {
       return _equipment;
+    }
+  }
+
+  /// Loads the membership types for the Type column and picker. A failure
+  /// only empties the picker — it must not take the roster down.
+  Future<List<MembershipTypeEntry>> _loadMembershipTypes(ApiClient client) async {
+    try {
+      final res = await client.get('/members/membership-types');
+      if (res.statusCode != 200) return _membershipTypes;
+      final List<dynamic> data = jsonDecode(res.body);
+      return data
+          .map((e) => MembershipTypeEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return _membershipTypes;
     }
   }
 
@@ -1288,6 +1319,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
                   : _MemberTable(
                         rows: _rows,
                         equipment: _equipment,
+                        membershipTypes: _membershipTypes,
                         canEdit: canEdit,
                         canCreateMailbox:
                             permissions.canPerform(PermissionAction.membersCreateMailbox),
@@ -1494,6 +1526,9 @@ class _MemberTable extends StatefulWidget {
 
   /// Wood Shop / Metal Shop equipment offered in the training dropdowns.
   final List<TrainingEquipment> equipment;
+
+  /// Membership types offered in the edit panel's picker.
+  final List<MembershipTypeEntry> membershipTypes;
   final bool canEdit;
   final bool canCreateMailbox;
   final bool canSetRole;
@@ -1514,6 +1549,7 @@ class _MemberTable extends StatefulWidget {
   const _MemberTable({
     required this.rows,
     required this.equipment,
+    required this.membershipTypes,
     required this.canEdit,
     this.canCreateMailbox = false,
     this.canSetRole = false,
@@ -1598,6 +1634,57 @@ class _MemberTableState extends State<_MemberTable> {
   }
 
   // ── Shared cell helpers ────────────────────────────────────────────────────
+
+  /// The member's membership type name, or "—" when none is chosen (shown
+  /// in the expanded details — the main table has no room for a column at
+  /// the 1100px width it must fit).
+  Widget _typeCell(BuildContext context, _MemberRow row, double width) {
+    final String? name =
+        MembershipTypeEntry.nameOf(widget.membershipTypes, row.membershipTypeId);
+    return SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          name ?? '—',
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    );
+  }
+
+  /// Picker for [_MemberRow.membershipTypeId]; "None" clears it.
+  Widget _buildMembershipTypeField(
+      BuildContext context, _MemberRow row, InputDecoration baseDec) {
+    final List<MembershipTypeEntry> types = widget.membershipTypes;
+    // DropdownButton asserts its value is one of the items.
+    final String? value =
+        types.any((t) => t.id == row.membershipTypeId) ? row.membershipTypeId : null;
+    return InputDecorator(
+      decoration: baseDec.copyWith(labelText: 'Membership Type'),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          value: value,
+          isDense: true,
+          isExpanded: true,
+          hint: const Text('None'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('None')),
+            for (final MembershipTypeEntry t in types)
+              DropdownMenuItem<String?>(
+                value: t.id,
+                child: Text(t.name, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (String? id) {
+            setState(() => row.membershipTypeId = id);
+            widget.onChanged();
+          },
+        ),
+      ),
+    );
+  }
 
   /// Filter for the Transactions screen showing [row]'s Membership
   /// payments, or null when they have none, no Membership account exists or
@@ -2149,6 +2236,10 @@ class _MemberTableState extends State<_MemberTable> {
             SizedBox(
                 width: 180,
                 child: tf('Emergency Contact Phone', row.emergencyPhoneCtrl)),
+            const SizedBox(width: 8),
+            SizedBox(
+                width: 200,
+                child: _buildMembershipTypeField(context, row, baseDec)),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -2408,6 +2499,8 @@ class _MemberTableState extends State<_MemberTable> {
                       _subLabel(context, 'Date of Birth', 110),
                       const SizedBox(width: 12),
                       _subLabel(context, 'Emergency Contact', 180),
+                      const SizedBox(width: 12),
+                      _subLabel(context, 'Membership Type', 130),
                     ],
                   ),
                   const SizedBox(height: 2),
@@ -2447,6 +2540,8 @@ class _MemberTableState extends State<_MemberTable> {
                           ),
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      _typeCell(context, row, 130),
                     ],
                   ),
                 ],

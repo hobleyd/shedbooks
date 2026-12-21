@@ -20,14 +20,17 @@ import 'dart:async';
 import '../../domain/entities/member.dart';
 import '../../domain/exceptions/member_exception.dart';
 import '../../domain/repositories/i_member_repository.dart';
+import '../../domain/repositories/i_membership_type_repository.dart';
 import '../o365/member_o365_auto_sync.dart';
+import 'validate_membership_type.dart';
 
 /// Creates a new club member.
 class CreateMemberUseCase {
   final IMemberRepository _repository;
+  final IMembershipTypeRepository _membershipTypes;
   final MemberO365AutoSync? _o365AutoSync;
 
-  const CreateMemberUseCase(this._repository, [this._o365AutoSync]);
+  const CreateMemberUseCase(this._repository, this._membershipTypes, [this._o365AutoSync]);
 
   /// Validates [lastName] is non-empty, then persists and returns the new [Member].
   Future<Member> execute({
@@ -36,6 +39,7 @@ class CreateMemberUseCase {
     required String lastName,
     DateTime? dateJoined,
     String? membershipStatus,
+    String? membershipTypeId,
     String? streetAddress,
     String? poBox,
     String? email,
@@ -50,6 +54,7 @@ class CreateMemberUseCase {
     if (lastName.trim().isEmpty) {
       throw const MemberValidationException('Last name must not be empty');
     }
+    await validateMembershipType(_membershipTypes, membershipTypeId, entityId: entityId);
     final member = await _repository.create(
       entityId: entityId,
       firstName: firstName.trim(),
@@ -58,6 +63,7 @@ class CreateMemberUseCase {
       membershipStatus: membershipStatus?.trim().isEmpty == true
           ? null
           : membershipStatus?.trim(),
+      membershipTypeId: membershipTypeId,
       streetAddress:
           streetAddress?.trim().isEmpty == true ? null : streetAddress?.trim(),
       poBox: poBox?.trim().isEmpty == true ? null : poBox?.trim(),

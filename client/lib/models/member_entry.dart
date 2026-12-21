@@ -29,6 +29,10 @@ class MemberEntry {
   /// Raw membership status: year string (e.g. "2026"), "FLM", "Guest", etc.
   final String? membershipStatus;
 
+  /// Id of the member's membership type (see `MembershipTypeEntry`), or
+  /// null when none has been chosen.
+  final String? membershipTypeId;
+
   final String? streetAddress;
   final String? poBox;
   final String? email;
@@ -75,6 +79,7 @@ class MemberEntry {
     required this.lastName,
     this.dateJoined,
     this.membershipStatus,
+    this.membershipTypeId,
     this.streetAddress,
     this.poBox,
     this.email,
@@ -106,6 +111,7 @@ class MemberEntry {
       lastName: json['lastName'] as String? ?? '',
       dateJoined: json['dateJoined'] as String?,
       membershipStatus: json['membershipStatus'] as String?,
+      membershipTypeId: json['membershipTypeId'] as String?,
       streetAddress: json['streetAddress'] as String?,
       poBox: json['poBox'] as String?,
       email: json['email'] as String?,
@@ -139,6 +145,7 @@ class MemberEntry {
         'lastName': lastName,
         'dateJoined': dateJoined,
         'membershipStatus': membershipStatus,
+        'membershipTypeId': membershipTypeId,
         'streetAddress': streetAddress,
         'poBox': poBox,
         'email': email,

@@ -172,6 +172,8 @@ class CardDavHandler {
         lastName: lastName,
         dateJoined: _parseDate(fields['x-date-joined']),
         membershipStatus: fields['x-membership-status'],
+        // vCards don't carry the membership type — keep the saved one.
+        membershipTypeId: existing.membershipTypeId,
         streetAddress: fields['adr-street'],
         poBox: fields['adr-pobox'],
         email: fields['email'],

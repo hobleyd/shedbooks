@@ -28,6 +28,7 @@ class MemberResponse {
   final String lastName;
   final String? dateJoined;
   final String? membershipStatus;
+  final String? membershipTypeId;
   final String? streetAddress;
   final String? poBox;
   final String? email;
@@ -58,6 +59,7 @@ class MemberResponse {
     required this.lastName,
     this.dateJoined,
     this.membershipStatus,
+    this.membershipTypeId,
     this.streetAddress,
     this.poBox,
     this.email,
@@ -90,6 +92,7 @@ class MemberResponse {
       lastName: entity.lastName,
       dateJoined: entity.dateJoined?.toIso8601String().substring(0, 10),
       membershipStatus: entity.membershipStatus,
+      membershipTypeId: entity.membershipTypeId,
       streetAddress: entity.streetAddress,
       poBox: entity.poBox,
       email: entity.email,
@@ -123,6 +126,7 @@ class MemberResponse {
         'lastName': lastName,
         'dateJoined': dateJoined,
         'membershipStatus': membershipStatus,
+        'membershipTypeId': membershipTypeId,
         'streetAddress': streetAddress,
         'poBox': poBox,
         'email': email,

@@ -21,6 +21,9 @@ class CreateMemberRequest {
   final String lastName;
   final DateTime? dateJoined;
   final String? membershipStatus;
+
+  /// Selected membership type id (a UUID), or null for none.
+  final String? membershipTypeId;
   final String? streetAddress;
   final String? poBox;
   final String? email;
@@ -37,6 +40,7 @@ class CreateMemberRequest {
     required this.lastName,
     this.dateJoined,
     this.membershipStatus,
+    this.membershipTypeId,
     this.streetAddress,
     this.poBox,
     this.email,
@@ -55,6 +59,7 @@ class CreateMemberRequest {
       lastName: _requireString(json, 'lastName'),
       dateJoined: _optionalDate(json, 'dateJoined'),
       membershipStatus: _optionalString(json, 'membershipStatus'),
+      membershipTypeId: _optionalUuid(json, 'membershipTypeId'),
       streetAddress: _optionalString(json, 'streetAddress'),
       poBox: _optionalString(json, 'poBox'),
       email: _optionalString(json, 'email'),
@@ -78,6 +83,18 @@ class CreateMemberRequest {
     final v = json[key];
     if (v == null) return null;
     if (v is! String) throw FormatException('$key must be a string');
+    return v;
+  }
+
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  static String? _optionalUuid(Map<String, dynamic> json, String key) {
+    final String? v = _optionalString(json, key);
+    if (v == null || v.isEmpty) return null;
+    if (!_uuidPattern.hasMatch(v)) throw FormatException('$key must be a UUID');
     return v;
   }
 

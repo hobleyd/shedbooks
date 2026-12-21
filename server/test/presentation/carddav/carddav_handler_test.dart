@@ -402,6 +402,69 @@ END:VCARD''';
       expect(res.headers['etag'], equals('"etag-abc"'));
     });
 
+    test('update keeps the saved membership type (vCards do not carry it)',
+        () async {
+      // Arrange
+      const String typeId = '00000000-0000-0000-0000-0000000000a1';
+      final Member typed = Member(
+        id: tId,
+        entityId: tEntityId,
+        firstName: 'Ron',
+        lastName: 'Anderson',
+        membershipTypeId: typeId,
+        etag: 'etag-abc',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 6, 15),
+      );
+      when(() => mockGet.execute(tId, entityId: tEntityId))
+          .thenAnswer((_) async => typed);
+      when(() => mockUpdate.execute(
+            id: any(named: 'id'),
+            entityId: any(named: 'entityId'),
+            firstName: any(named: 'firstName'),
+            lastName: any(named: 'lastName'),
+            dateJoined: any(named: 'dateJoined'),
+            membershipStatus: any(named: 'membershipStatus'),
+            membershipTypeId: any(named: 'membershipTypeId'),
+            streetAddress: any(named: 'streetAddress'),
+            poBox: any(named: 'poBox'),
+            email: any(named: 'email'),
+            phone: any(named: 'phone'),
+            dateOfBirth: any(named: 'dateOfBirth'),
+            emergencyContactName: any(named: 'emergencyContactName'),
+            emergencyContactPhone: any(named: 'emergencyContactPhone'),
+            woodworkingInduction: any(named: 'woodworkingInduction'),
+            metalworkingInduction: any(named: 'metalworkingInduction'),
+            gymWaiver: any(named: 'gymWaiver'),
+          )).thenAnswer((_) async => typed);
+
+      // Act
+      final req = _authed('PUT', '/carddav/members/$tId.vcf', body: tVCard);
+      await sut.handlePut(req, '$tId.vcf');
+
+      // Assert
+      final String? passed = verify(() => mockUpdate.execute(
+            id: any(named: 'id'),
+            entityId: any(named: 'entityId'),
+            firstName: any(named: 'firstName'),
+            lastName: any(named: 'lastName'),
+            dateJoined: any(named: 'dateJoined'),
+            membershipStatus: any(named: 'membershipStatus'),
+            membershipTypeId: captureAny(named: 'membershipTypeId'),
+            streetAddress: any(named: 'streetAddress'),
+            poBox: any(named: 'poBox'),
+            email: any(named: 'email'),
+            phone: any(named: 'phone'),
+            dateOfBirth: any(named: 'dateOfBirth'),
+            emergencyContactName: any(named: 'emergencyContactName'),
+            emergencyContactPhone: any(named: 'emergencyContactPhone'),
+            woodworkingInduction: any(named: 'woodworkingInduction'),
+            metalworkingInduction: any(named: 'metalworkingInduction'),
+            gymWaiver: any(named: 'gymWaiver'),
+          )).captured.single as String?;
+      expect(passed, typeId);
+    });
+
     test('parses vCard N field correctly on update', () async {
       when(() => mockGet.execute(tId, entityId: tEntityId))
           .thenAnswer((_) async => tMember);

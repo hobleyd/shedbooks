@@ -186,7 +186,8 @@ class BackupHandler {
       // nullable legacy columns (migrations 039/040) kept only for history.
       final members = await _queryRows('''
         SELECT id::text, entity_id, name, first_name, last_name, date_joined,
-               membership_status, street_address, po_box, email, phone,
+               membership_status, membership_type_id::text, street_address,
+               po_box, email, phone,
                date_of_birth, emergency_contact, emergency_contact_name,
                emergency_contact_phone, woodworking_induction,
                metalworking_induction, gym_waiver, etag, o365_contact_id,
@@ -194,6 +195,13 @@ class BackupHandler {
                o365_mailbox_created_at, shedbooks_app_role,
                shedbooks_app_role_set_at, created_at, updated_at, deleted_at
         FROM members WHERE entity_id = @entityId
+      ''', {'entityId': entityId});
+
+      // Soft-deleted types are kept too — soft-deleted members may still
+      // reference them.
+      final membershipTypes = await _queryRows('''
+        SELECT id::text, entity_id, name, created_at, updated_at, deleted_at
+        FROM membership_types WHERE entity_id = @entityId
       ''', {'entityId': entityId});
 
       final assets = await _queryRows('''
@@ -272,6 +280,7 @@ class BackupHandler {
         'cashflow_manager_gl_mappings': cashflowManagerGlMappings,
         'invoices': invoices,
         'invoice_line_items': invoiceLineItems,
+        'membership_types': membershipTypes,
         'members': members,
         'assets': assets,
         'capex_requests': capexRequests,
@@ -373,6 +382,11 @@ class BackupHandler {
         // Before members/assets — it references both.
         await _del(tx, 'member_equipment_training', entityId);
         await _del(tx, 'members', entityId);
+        // After members, which reference it. Backups taken before migration
+        // 072 have no membership_types key — keep the current types.
+        if (backup.containsKey('membership_types')) {
+          await _del(tx, 'membership_types', entityId);
+        }
         await _del(tx, 'assets', entityId);
         await _del(tx, 'capex_requests', entityId);
         await _del(tx, 'o365_sync_settings', entityId);
@@ -863,12 +877,35 @@ class BackupHandler {
           );
         }
 
+        // Before members, which reference it.
+        for (final r in _rows(backup, 'membership_types')) {
+          await tx.execute(
+            Sql.named('''
+              INSERT INTO membership_types
+                (id, entity_id, name, created_at, updated_at, deleted_at)
+              VALUES (
+                @id::uuid, @e, @name, @ca::timestamptz, @ua::timestamptz,
+                @da::timestamptz
+              )
+            '''),
+            parameters: {
+              'id': r['id'] as String,
+              'e': entityId,
+              'name': r['name'] as String,
+              'ca': r['created_at'] as String,
+              'ua': r['updated_at'] as String,
+              'da': r['deleted_at'],
+            },
+          );
+        }
+
         for (final r in _rows(backup, 'members')) {
           await tx.execute(
             Sql.named('''
               INSERT INTO members
                 (id, entity_id, name, first_name, last_name, date_joined,
-                 membership_status, street_address, po_box, email, phone,
+                 membership_status, membership_type_id, street_address, po_box,
+                 email, phone,
                  date_of_birth, emergency_contact, emergency_contact_name,
                  emergency_contact_phone, woodworking_induction,
                  metalworking_induction, gym_waiver, etag, o365_contact_id,
@@ -878,7 +915,7 @@ class BackupHandler {
                  deleted_at)
               VALUES (
                 @id::uuid, @e, @name, @fn, @ln, @dj::date,
-                @status, @addr, @po, @email, @phone,
+                @status, @mtid::uuid, @addr, @po, @email, @phone,
                 @dob, @ec, @ecn,
                 @ecp, @wi::date,
                 @mi::date, @gw::date, @etag, @ocid,
@@ -898,6 +935,8 @@ class BackupHandler {
                   ? null
                   : _dateString(r['date_joined']),
               'status': r['membership_status'],
+              // Absent from backups taken before migration 072.
+              'mtid': r['membership_type_id'],
               'addr': r['street_address'],
               'po': r['po_box'],
               'email': r['email'],

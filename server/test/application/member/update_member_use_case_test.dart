@@ -21,12 +21,25 @@ import 'package:test/test.dart';
 import 'package:shedbooks_server/application/member/update_member_use_case.dart';
 import 'package:shedbooks_server/domain/entities/member.dart';
 import 'package:shedbooks_server/domain/exceptions/member_exception.dart';
+import 'package:shedbooks_server/domain/entities/membership_type.dart';
 import 'package:shedbooks_server/domain/repositories/i_member_repository.dart';
+import 'package:shedbooks_server/domain/repositories/i_membership_type_repository.dart';
 
 class MockMemberRepository extends Mock implements IMemberRepository {}
 
+class MockMembershipTypeRepository extends Mock implements IMembershipTypeRepository {}
+
+const String tTypeId = '00000000-0000-0000-0000-0000000000a1';
+final MembershipType tType = MembershipType(
+  id: tTypeId,
+  name: 'Ordinary',
+  createdAt: DateTime.utc(2026, 1, 1),
+  updatedAt: DateTime.utc(2026, 1, 1),
+);
+
 void main() {
   late MockMemberRepository repository;
+  late MockMembershipTypeRepository membershipTypes;
   late UpdateMemberUseCase sut;
 
   const tId = '00000000-0000-0000-0000-000000000001';
@@ -44,7 +57,8 @@ void main() {
 
   setUp(() {
     repository = MockMemberRepository();
-    sut = UpdateMemberUseCase(repository);
+    membershipTypes = MockMembershipTypeRepository();
+    sut = UpdateMemberUseCase(repository, membershipTypes);
     when(
       () => repository.update(
         id: any(named: 'id'),
@@ -162,6 +176,73 @@ void main() {
             id: tId, entityId: tEntityId, firstName: 'Ron', lastName: 'Test'),
         throwsA(isA<MemberNotFoundException>()),
       );
+    });
+
+    test('saves a membership type that belongs to the entity', () async {
+      // Arrange
+      when(() => membershipTypes.findById(tTypeId, entityId: tEntityId))
+          .thenAnswer((_) async => tType);
+      when(
+        () => repository.update(
+          id: any(named: 'id'),
+          entityId: any(named: 'entityId'),
+          firstName: any(named: 'firstName'),
+          lastName: any(named: 'lastName'),
+          membershipTypeId: tTypeId,
+        ),
+      ).thenAnswer((_) async => tMember);
+
+      // Act
+      await sut.execute(
+          id: tId,
+          entityId: tEntityId,
+          firstName: 'Ron',
+          lastName: 'Anderson',
+          membershipTypeId: tTypeId);
+
+      // Assert
+      verify(
+        () => repository.update(
+          id: tId,
+          entityId: tEntityId,
+          firstName: 'Ron',
+          lastName: 'Anderson',
+          membershipTypeId: tTypeId,
+        ),
+      ).called(1);
+    });
+
+    test('rejects a membership type that is unknown to the entity', () async {
+      // Arrange — e.g. another entity's type id, or a deleted type.
+      when(() => membershipTypes.findById(tTypeId, entityId: tEntityId))
+          .thenAnswer((_) async => null);
+
+      // Act / Assert
+      await expectLater(
+        () => sut.execute(
+            id: tId,
+            entityId: tEntityId,
+            firstName: 'Ron',
+            lastName: 'Anderson',
+            membershipTypeId: tTypeId),
+        throwsA(isA<MemberValidationException>()),
+      );
+      verifyNever(() => repository.update(
+            id: any(named: 'id'),
+            entityId: any(named: 'entityId'),
+            firstName: any(named: 'firstName'),
+            lastName: any(named: 'lastName'),
+            membershipTypeId: any(named: 'membershipTypeId'),
+          ));
+    });
+
+    test('does not look up a type when none is chosen', () async {
+      // Act
+      await sut.execute(
+          id: tId, entityId: tEntityId, firstName: 'Ron', lastName: 'Anderson');
+
+      // Assert
+      verifyZeroInteractions(membershipTypes);
     });
   });
 }

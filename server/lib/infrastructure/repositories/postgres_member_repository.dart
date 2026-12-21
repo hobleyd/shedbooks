@@ -40,7 +40,7 @@ class PostgresMemberRepository implements IMemberRepository {
 
   static const _columns = '''
     id, entity_id, first_name, last_name, date_joined, membership_status,
-    street_address, po_box, email, phone, date_of_birth,
+    membership_type_id, street_address, po_box, email, phone, date_of_birth,
     emergency_contact_name, emergency_contact_phone,
     woodworking_induction, metalworking_induction, gym_waiver,
     etag, o365_contact_id, o365_synced_at, o365_sync_failed_at,
@@ -56,6 +56,7 @@ class PostgresMemberRepository implements IMemberRepository {
     required String lastName,
     DateTime? dateJoined,
     String? membershipStatus,
+    String? membershipTypeId,
     String? streetAddress,
     String? poBox,
     String? email,
@@ -72,12 +73,12 @@ class PostgresMemberRepository implements IMemberRepository {
       Sql.named('''
         INSERT INTO members (
           id, entity_id, first_name, last_name, date_joined, membership_status,
-          street_address, po_box, email, phone, date_of_birth,
+          membership_type_id, street_address, po_box, email, phone, date_of_birth,
           emergency_contact_name, emergency_contact_phone,
           woodworking_induction, metalworking_induction, gym_waiver
         ) VALUES (
           @id::uuid, @entityId, @firstName, @lastName, @dateJoined, @membershipStatus,
-          @streetAddress, @poBox, @email, @phone, @dateOfBirth,
+          @membershipTypeId::uuid, @streetAddress, @poBox, @email, @phone, @dateOfBirth,
           @emergencyContactName, @emergencyContactPhone,
           @woodworkingInduction, @metalworkingInduction, @gymWaiver
         )
@@ -90,6 +91,7 @@ class PostgresMemberRepository implements IMemberRepository {
         'lastName': lastName,
         'dateJoined': dateJoined,
         'membershipStatus': membershipStatus,
+        'membershipTypeId': membershipTypeId,
         'streetAddress': _encStr(streetAddress),
         'poBox': poBox,
         'email': _encStr(email),
@@ -144,6 +146,7 @@ class PostgresMemberRepository implements IMemberRepository {
     required String lastName,
     DateTime? dateJoined,
     String? membershipStatus,
+    String? membershipTypeId,
     String? streetAddress,
     String? poBox,
     String? email,
@@ -162,6 +165,7 @@ class PostgresMemberRepository implements IMemberRepository {
             last_name                = @lastName,
             date_joined              = @dateJoined,
             membership_status        = @membershipStatus,
+            membership_type_id       = @membershipTypeId::uuid,
             street_address           = @streetAddress,
             po_box                   = @poBox,
             email                    = @email,
@@ -186,6 +190,7 @@ class PostgresMemberRepository implements IMemberRepository {
         'lastName': lastName,
         'dateJoined': dateJoined,
         'membershipStatus': membershipStatus,
+        'membershipTypeId': membershipTypeId,
         'streetAddress': _encStr(streetAddress),
         'poBox': poBox,
         'email': _encStr(email),
@@ -426,6 +431,7 @@ class PostgresMemberRepository implements IMemberRepository {
       lastName: row['last_name'] as String,
       dateJoined: _date(row['date_joined']),
       membershipStatus: row['membership_status'] as String?,
+      membershipTypeId: row['membership_type_id']?.toString(),
       streetAddress: _decStr(row['street_address']),
       poBox: row['po_box'] as String?,
       email: _decStr(row['email']),
