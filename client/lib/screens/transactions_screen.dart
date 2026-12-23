@@ -1382,13 +1382,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, style: Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(width: 8),
         IconButton(
           icon: const Icon(Icons.chevron_left),
           onPressed: () => setState(() => _searchYear--),
           tooltip: 'Previous year',
         ),
+        Text(title, style: Theme.of(context).textTheme.headlineMedium),
         IconButton(
           icon: const Icon(Icons.chevron_right),
           onPressed: _searchYear < DateTime.now().year
@@ -1404,29 +1403,59 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     return _buildTransactionList(txns, isMoneyOut);
   }
 
+  /// Width reserved after the month label for the lock icon (gap + icon).
+  static const double _lockSlotWidth = 26;
+
+  /// Returns the rendered width of the widest "Month YYYY" label in
+  /// [style], so the month navigator keeps a constant width.
+  double _widestMonthLabelWidth(TextStyle? style) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    double widest = 0;
+    for (final String name in _monthNames.skip(1)) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: '$name ${_viewMonth.year}', style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    return widest.ceilToDouble();
+  }
+
   Widget _buildMonthNav() {
     final label = '${_monthNames[_viewMonth.month]} ${_viewMonth.year}';
     final monthKey =
         '${_viewMonth.year}-${_viewMonth.month.toString().padLeft(2, '0')}';
     final isLocked = _lockedMonths.contains(monthKey);
     final selectedPayments = _selectedPaymentsByMethod();
+    final TextStyle? labelStyle = Theme.of(context).textTheme.headlineMedium;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: Theme.of(context).textTheme.headlineMedium),
-        if (isLocked) ...[
-          const SizedBox(width: 8),
-          Tooltip(
-            message: 'This month is locked',
-            child: Icon(Icons.lock_outlined,
-                size: 18, color: Colors.orange.shade700),
-          ),
-        ],
-        const SizedBox(width: 8),
         IconButton(
           icon: const Icon(Icons.chevron_left),
           onPressed: _prevMonth,
           tooltip: 'Previous month',
+        ),
+        // Fixed width (widest month name + lock slot) so the next-month
+        // button stays put as the month changes.
+        SizedBox(
+          width: _widestMonthLabelWidth(labelStyle) + _lockSlotWidth,
+          child: Row(
+            children: [
+              Text(label, style: labelStyle),
+              if (isLocked) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'This month is locked',
+                  child: Icon(Icons.lock_outlined,
+                      size: 18, color: Colors.orange.shade700),
+                ),
+              ],
+            ],
+          ),
         ),
         IconButton(
           icon: const Icon(Icons.chevron_right),
