@@ -77,9 +77,10 @@ class ApiClient {
       _send('PUT', path, const {'Content-Type': 'application/json'},
           body: body);
 
-  /// Sends a DELETE request to [path].
-  Future<http.Response> delete(String path) =>
-      _send('DELETE', path, const {'Content-Type': 'application/json'});
+  /// Sends a DELETE request to [path], with an optional JSON [body].
+  Future<http.Response> delete(String path, {String? body}) =>
+      _send('DELETE', path, const {'Content-Type': 'application/json'},
+          body: body);
 
   /// Sends a POST request to [path] with raw [bytes] as the body.
   Future<http.Response> postBytes(String path, List<int> bytes,

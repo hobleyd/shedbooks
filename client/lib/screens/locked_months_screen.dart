@@ -15,6 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -26,6 +28,7 @@ import '../services/month_lock_service.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../widgets/term_deposit_balance_choice.dart';
+import '../widgets/unlock_month_dialog.dart';
 
 /// Admin screen for locking and unlocking financial months per bank account.
 class LockedMonthsScreen extends StatefulWidget {
@@ -184,33 +187,19 @@ class _LockedMonthsScreenState extends State<LockedMonthsScreen> {
                 ))
         .accountName;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Unlock month?'),
-        content: Text(
-          'Unlocking ${_formatMonthYear(monthYear)} for $accountName will allow '
-          'transactions in that period to be edited again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Unlock'),
-          ),
-        ],
-      ),
+    final String? reason = await UnlockMonthDialog.show(
+      context,
+      monthLabel: _formatMonthYear(monthYear),
+      accountName: accountName,
     );
-    if (confirmed != true || !mounted) return;
+    if (reason == null || !mounted) return;
 
     setState(() => _saving = true);
     try {
       final res = await context
           .read<ApiClient>()
-          .delete('/locked-months/$monthYear/$bankAccountId');
+          .delete('/locked-months/$monthYear/$bankAccountId',
+              body: jsonEncode({'reason': reason}));
       if (res.statusCode != 204) {
         throw Exception('Server returned ${res.statusCode}');
       }

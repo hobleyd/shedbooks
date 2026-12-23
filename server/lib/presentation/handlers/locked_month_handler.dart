@@ -29,6 +29,7 @@ import '../../application/locked_month/unlock_month_use_case.dart';
 import '../audit_changes.dart';
 import '../dto/lock_month_request.dart';
 import '../dto/locked_month_response.dart';
+import '../dto/unlock_month_request.dart';
 
 /// Shelf request handlers for the /locked-months resource.
 class LockedMonthHandler {
@@ -99,15 +100,30 @@ class LockedMonthHandler {
   }
 
   /// DELETE /locked-months/:monthYear/:bankAccountId
+  ///
+  /// The body must carry `{"reason": "..."}`; the reason is recorded in the
+  /// audit log alongside the month and account.
   Future<Response> handleUnlock(
       Request request, String monthYear, String bankAccountId) async {
     final entityId = _entityId(request);
     if (entityId == null) return _orgRequired();
 
+    final UnlockMonthRequest dto;
+    try {
+      final Object? json = jsonDecode(await request.readAsString());
+      if (json is! Map<String, dynamic>) {
+        return _badRequest('Request body must be a JSON object');
+      }
+      dto = UnlockMonthRequest.fromJson(json);
+    } on FormatException catch (e) {
+      return _badRequest(e.message);
+    }
+
     await _unlock.execute(entityId, monthYear, bankAccountId);
     (request.context['audit.changes'] as AuditChanges?)?.set({
       'monthYear': monthYear,
       'bankAccountId': bankAccountId,
+      'reason': dto.reason,
     });
     return Response(204);
   }
