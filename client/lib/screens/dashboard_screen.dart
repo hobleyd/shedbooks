@@ -51,12 +51,14 @@ class _GlPair {
 }
 
 class _GlSummary {
-  final GeneralLedgerEntry incomeGl;
-  final GeneralLedgerEntry expenseGl;
+  /// The paired accounts, each rolled up with its sub-accounts.
+  final GlPairFilter filter;
   int incomeCents = 0;
   int expensesCents = 0;
 
-  _GlSummary({required this.incomeGl, required this.expenseGl});
+  _GlSummary(this.filter);
+
+  GeneralLedgerEntry get incomeGl => filter.incomeGl;
 
   int get netCents => incomeCents - expensesCents;
 }
@@ -214,14 +216,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return _selectedPairs.map((pair) {
       final incomeGl = _glEntries.firstWhere((g) => g.id == pair.incomeId);
       final expenseGl = _glEntries.firstWhere((g) => g.id == pair.expenseId);
-      final summary = _GlSummary(incomeGl: incomeGl, expenseGl: expenseGl);
+      // Sub-accounts roll up into their parent's single line.
+      final summary = _GlSummary(GlPairFilter.rollUp(
+          incomeGl: incomeGl, expenseGl: expenseGl, all: _glEntries));
       for (final t in _allTransactions) {
         final parts = t.transactionDate.split('-');
         if (parts.isEmpty || int.tryParse(parts[0]) != _viewYear) continue;
-        if (t.generalLedgerId == pair.incomeId && t.isCredit) {
+        if (summary.filter.incomeGlIds.contains(t.generalLedgerId) && t.isCredit) {
           summary.incomeCents += t.totalAmount;
         }
-        if (t.generalLedgerId == pair.expenseId && !t.isCredit) {
+        if (summary.filter.expenseGlIds.contains(t.generalLedgerId) && !t.isCredit) {
           summary.expensesCents += t.totalAmount;
         }
       }
@@ -690,7 +694,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         const SizedBox(height: 4),
         Text(
           'Each row pairs an income account with an expense account. '
-          'The label shows the income account; Net = Income − Expense.',
+          'The label shows the income account; Net = Income − Expense. '
+          'Sub-accounts are included in their parent account\'s totals.',
           style: Theme.of(context)
               .textTheme
               .bodySmall
@@ -766,7 +771,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             mouseCursor: SystemMouseCursors.click,
                             borderRadius: BorderRadius.circular(4),
                             onTap: () => context.go('/transactions',
-                                extra: GlPairFilter(incomeGl: s.incomeGl, expenseGl: s.expenseGl)),
+                                extra: s.filter),
                             child: Text(
                               s.incomeGl.description,
                               overflow: TextOverflow.ellipsis,

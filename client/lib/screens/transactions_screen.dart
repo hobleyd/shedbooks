@@ -721,8 +721,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
   List<TransactionEntry> get _searchGlResults => _allTransactions
       .where((t) =>
-          (t.generalLedgerId == _searchGlPair!.incomeGl.id ||
-           t.generalLedgerId == _searchGlPair!.expenseGl.id) &&
+          _searchGlPair!.matches(t.generalLedgerId) &&
           t.transactionDate.startsWith('$_searchYear'))
       .toList();
 

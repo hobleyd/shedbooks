@@ -43,22 +43,11 @@ class ContactGlFilter {
 
   /// The ids of the account labelled [label] and all its descendants in
   /// [all] (empty when no account has that label).
-  static Set<String> glIdsUnder(String label, List<GeneralLedgerEntry> all) {
-    final Set<String> ids = {
-      for (final GeneralLedgerEntry g in all)
-        if (g.label == label) g.id,
-    };
-    bool added = ids.isNotEmpty;
-    while (added) {
-      added = false;
-      for (final GeneralLedgerEntry g in all) {
-        if (g.parentId != null && ids.contains(g.parentId) && ids.add(g.id)) {
-          added = true;
-        }
-      }
-    }
-    return ids;
-  }
+  static Set<String> glIdsUnder(String label, List<GeneralLedgerEntry> all) =>
+      glIdsWithDescendants({
+        for (final GeneralLedgerEntry g in all)
+          if (g.label == label) g.id,
+      }, all);
 
   /// Whether a transaction for [contactId] coded to [generalLedgerId] is
   /// in this filter.

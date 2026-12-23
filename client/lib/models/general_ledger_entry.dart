@@ -66,6 +66,23 @@ String buildGlPath(List<GeneralLedgerEntry> all, String id) {
   return parts.join(' > ');
 }
 
+/// Returns [rootIds] plus the ids of every account beneath them in [all]
+/// (children, grandchildren, …), so totals for a parent account can roll up
+/// its sub-accounts.
+Set<String> glIdsWithDescendants(Set<String> rootIds, List<GeneralLedgerEntry> all) {
+  final Set<String> ids = {...rootIds};
+  bool added = ids.isNotEmpty;
+  while (added) {
+    added = false;
+    for (final GeneralLedgerEntry g in all) {
+      if (g.parentId != null && ids.contains(g.parentId) && ids.add(g.id)) {
+        added = true;
+      }
+    }
+  }
+  return ids;
+}
+
 /// Returns the depth of [id] in the account hierarchy (0 = top-level).
 int glDepth(List<GeneralLedgerEntry> all, String id) {
   final byId = {for (final g in all) g.id: g};

@@ -20,9 +20,42 @@ import 'general_ledger_entry.dart';
 /// Passed as route extra when navigating to /transactions from the Special
 /// Initiatives widget — carries both the income and expense GL so the
 /// transactions screen can show all activity for the initiative.
+///
+/// When either account has sub-accounts they are rolled up: [incomeGlIds]
+/// and [expenseGlIds] hold the account plus all its descendants.
 class GlPairFilter {
   final GeneralLedgerEntry incomeGl;
   final GeneralLedgerEntry expenseGl;
 
-  const GlPairFilter({required this.incomeGl, required this.expenseGl});
+  /// [incomeGl]'s id plus the ids of all accounts beneath it.
+  final Set<String> incomeGlIds;
+
+  /// [expenseGl]'s id plus the ids of all accounts beneath it.
+  final Set<String> expenseGlIds;
+
+  const GlPairFilter({
+    required this.incomeGl,
+    required this.expenseGl,
+    required this.incomeGlIds,
+    required this.expenseGlIds,
+  });
+
+  /// Builds the filter for [incomeGl] and [expenseGl], rolling up their
+  /// descendants found in [all].
+  factory GlPairFilter.rollUp({
+    required GeneralLedgerEntry incomeGl,
+    required GeneralLedgerEntry expenseGl,
+    required List<GeneralLedgerEntry> all,
+  }) =>
+      GlPairFilter(
+        incomeGl: incomeGl,
+        expenseGl: expenseGl,
+        incomeGlIds: glIdsWithDescendants({incomeGl.id}, all),
+        expenseGlIds: glIdsWithDescendants({expenseGl.id}, all),
+      );
+
+  /// Whether a transaction coded to [generalLedgerId] belongs to this
+  /// initiative (either side).
+  bool matches(String generalLedgerId) =>
+      incomeGlIds.contains(generalLedgerId) || expenseGlIds.contains(generalLedgerId);
 }
