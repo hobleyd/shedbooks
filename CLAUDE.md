@@ -110,6 +110,9 @@ A Money-Out payment coded to several GL accounts is stored as **one ordinary `tr
 - **Anything about money actually moving works per payment** — ABA export, bank reconciliation / CBA import matching and the manual-match dialog must treat a split as a single amount (the sum of its lines). Use `client/lib/utils/split_payments.dart` (`groupIntoPayments`, `splitLinesOf`, `TransactionPayment`) rather than iterating rows.
 - **API**: `POST /transactions` and `PUT /transactions/:id` accept a `lines[]` array (and then return an array of rows). A PUT with `lines` replaces every line of the split atomically (soft-delete + re-insert, so row ids change); one line collapses it back to an ordinary transaction. A plain PUT on one line of a split is rejected, DELETE removes the whole split, and `bankMatch` / `stampAbaBatch` extend to sibling lines server-side.
 
+## Money-Out GST
+The transaction form works out GST only when the GL account is `gstApplicable` **and** the contact is GST registered (a Person never can be). Ticking **Reimbursement** drops the contact condition, since the shop charged the GST. The tick is not stored: editing a payment that has GST but an unregistered contact opens with it ticked. GST can always be typed over.
+
 ## Bank Upload Files (ABA / BPAY)
 Each Money-Out transaction carries `payment_method` (migration 067): `directDebit` (default) or `bpay`, values matching the `PaymentMethod` enum names on both server and client. It is shared by every line of a split, like `isCash`. The form defaults it from the contact's `isBpay` when a contact is picked; editing keeps the saved value.
 

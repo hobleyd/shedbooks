@@ -222,6 +222,12 @@ class TransactionFormState extends State<TransactionForm> {
   /// contact when one is picked, and can then be changed per transaction.
   PaymentMethod _paymentMethod = PaymentMethod.directDebit;
 
+  /// Money-Out only: the contact is being paid back for something they bought,
+  /// so the GST was charged by the shop and the contact's own registration is
+  /// irrelevant. Not saved — it only affects how GST is worked out here, and
+  /// is inferred from the saved GST when a transaction is edited.
+  bool _isReimbursement = false;
+
   String? get _cashAccountId =>
       widget.bankAccounts.where((a) => a.isCash).map((a) => a.id).firstOrNull;
 
@@ -285,12 +291,38 @@ class TransactionFormState extends State<TransactionForm> {
       if (_extraLines.isNotEmpty) {
         _paymentTotalCents = t.totalAmount + _extraLinesTotalCents;
       }
+      // GST saved against an unregistered contact: keep working it out when
+      // the amounts are edited, rather than dropping it to zero.
+      _isReimbursement = _isMoneyOut &&
+          _selectedContact?.gstRegistered == false &&
+          [t, ...widget.initialSplitLines].any((line) => line.gstAmount > 0);
     } else {
       _date = DateTime.now();
       _receiptOutController.text = widget.nextMoneyOutReceipt;
       _selectedBankAccountId = _singleNonCashAccountId;
     }
     _loadGstRate();
+  }
+
+  /// Picks up edits made to the selected contact on another screen while this
+  /// form is open. GST is only recalculated when the contact's registration
+  /// changed, so a hand-entered GST amount survives any other refresh.
+  @override
+  void didUpdateWidget(TransactionForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ContactEntry? previous = _selectedContact;
+    if (previous == null || identical(oldWidget.contacts, widget.contacts)) {
+      return;
+    }
+    final ContactEntry? current =
+        widget.contacts.where((c) => c.id == previous.id).firstOrNull;
+    if (current == null) return;
+    _selectedContact = current;
+    if (_isMoneyOut &&
+        !_isReimbursement &&
+        current.gstRegistered != previous.gstRegistered) {
+      _recalculateGstFields();
+    }
   }
 
   @override
@@ -317,7 +349,9 @@ class TransactionFormState extends State<TransactionForm> {
   /// GST is driven by the GL account's `gstApplicable` flag, except on
   /// Money-Out: a contact that isn't GST-registered can't legally charge
   /// GST, so GST is forced to zero regardless of the GL account until a
-  /// GST-registered contact is selected. Money-In is unaffected.
+  /// GST-registered contact is selected. A reimbursement is the exception: the
+  /// shop charged the GST, not the contact, so only the GL account counts.
+  /// Money-In is unaffected.
   ///
   /// This only governs the *default* auto-calculated value — the GST field
   /// itself stays editable regardless, so an unusual case can be entered
@@ -328,7 +362,7 @@ class TransactionFormState extends State<TransactionForm> {
   /// split follows its own account's `gstApplicable` flag.
   bool _gstApplicableFor(GeneralLedgerEntry? gl) {
     if (!(gl?.gstApplicable ?? false)) return false;
-    if (!_isMoneyOut) return true;
+    if (!_isMoneyOut || _isReimbursement) return true;
     return _selectedContact?.gstRegistered ?? false;
   }
 
@@ -391,6 +425,7 @@ class TransactionFormState extends State<TransactionForm> {
       _receiptOutController.clear();
       _paymentReferenceController.clear();
       _paymentMethod = PaymentMethod.directDebit;
+      _isReimbursement = false;
       _anchor = _AmountAnchor.total;
       _clearExtraLines();
     });
@@ -775,11 +810,14 @@ class TransactionFormState extends State<TransactionForm> {
 
   void _onGlChangedCompact(GeneralLedgerEntry? gl) {
     setState(() {
+      final bool wasGstApplicable = _gstApplicable;
       _selectedGl = gl;
-      if (gl != null && !_gstApplicable) {
-        _gstController.text = '0.00';
-        final total = _parseAmount(_totalController.text);
-        if (total != null) _amountController.text = _totalController.text;
+      // Amounts may have been entered before the account was picked, so GST
+      // must be worked out now if it has just become applicable. Moving
+      // between two GST-applicable accounts keeps a hand-entered GST amount.
+      if (gl != null && !(wasGstApplicable && _gstApplicable)) {
+        _recalculateLine(_primary);
+        _onPrimaryAmountsEdited();
       }
       if (gl?.direction == GlDirection.moneyOut &&
           widget.initial == null &&
@@ -1388,24 +1426,63 @@ class TransactionFormState extends State<TransactionForm> {
         for (final _LineFields line in _extraLines) _buildSplitLineRow(line),
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Row(
+          // The payment total drops to its own line when the form is narrow.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              TextButton.icon(
-                onPressed: widget.isSaving || _allLines.length >= _maxLines
-                    ? null
-                    : _addSplitLine,
-                icon: const Icon(Icons.call_split, size: 16),
-                label: Text(
-                  _extraLines.isEmpty ? 'Split across GL codes' : 'Add GL line',
-                  style: const TextStyle(fontSize: 13),
-                ),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: widget.isSaving || _allLines.length >= _maxLines
+                        ? null
+                        : _addSplitLine,
+                    icon: const Icon(Icons.call_split, size: 16),
+                    label: Text(
+                      _extraLines.isEmpty
+                          ? 'Split across GL codes'
+                          : 'Add GL line',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  _buildReimbursementCheckbox(),
+                ],
               ),
-              const Spacer(),
               if (_extraLines.isNotEmpty) _buildPaymentTotal(),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildReimbursementCheckbox() {
+    void onChanged(bool? value) => setState(() {
+          _isReimbursement = value ?? false;
+          _recalculateGstFields();
+        });
+    return Tooltip(
+      message: 'Paying someone back for something they bought: works out GST '
+          'from the GL account, even if the contact is not GST registered',
+      child: InkWell(
+        // The checkbox itself is the keyboard stop.
+        canRequestFocus: false,
+        onTap: widget.isSaving ? null : () => onChanged(!_isReimbursement),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Checkbox(
+              key: const ValueKey('reimbursement-checkbox'),
+              value: _isReimbursement,
+              onChanged: widget.isSaving ? null : onChanged,
+            ),
+            const Text('Reimbursement', style: TextStyle(fontSize: 13)),
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
     );
   }
 

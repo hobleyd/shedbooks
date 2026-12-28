@@ -700,6 +700,277 @@ void main() {
     });
   });
 
+  group('Money-Out GST is worked out whatever order the form is filled in', () {
+    String fieldText(WidgetTester tester, String label) => tester
+        .widget<TextFormField>(_fieldLabeled(label))
+        .controller!
+        .text;
+
+    Future<void> enter(WidgetTester tester, String label, String value) async {
+      await tester.enterText(_fieldLabeled(label), value);
+      await tester.pump();
+    }
+
+    final Map<String, Future<void> Function(WidgetTester)> steps = {
+      'contact': (tester) => _selectContact(tester, 'Acme'),
+      'GL': (tester) => _selectGlAccount(tester, 'Stationery'),
+      'Total': (tester) => enter(tester, 'Total', '110.00'),
+    };
+    for (final List<String> order in const [
+      ['contact', 'GL', 'Total'],
+      ['contact', 'Total', 'GL'],
+      ['GL', 'contact', 'Total'],
+      ['GL', 'Total', 'contact'],
+      ['Total', 'contact', 'GL'],
+      ['Total', 'GL', 'contact'],
+    ]) {
+      testWidgets(order.join(' then '), (tester) async {
+        // Arrange
+        await tester.pumpWidget(_addHarness());
+        await tester.pumpAndSettle();
+
+        // Act
+        for (final String step in order) {
+          await steps[step]!(tester);
+        }
+
+        // Assert
+        expect(fieldText(tester, 'Total'), '110.00');
+        expect(fieldText(tester, 'Amt ex GST'), '100.00');
+        expect(fieldText(tester, 'GST'), '10.00');
+      });
+    }
+
+    testWidgets('Amt ex GST entered before the GL account is kept',
+        (tester) async {
+      await tester.pumpWidget(_addHarness());
+      await tester.pumpAndSettle();
+      await _selectContact(tester, 'Acme');
+      await enter(tester, 'Amt ex GST', '100.00');
+
+      await _selectGlAccount(tester, 'Stationery');
+
+      expect(fieldText(tester, 'Amt ex GST'), '100.00');
+      expect(fieldText(tester, 'GST'), '10.00');
+      expect(fieldText(tester, 'Total'), '110.00');
+    });
+
+    testWidgets('switching from an exempt to a GST-applicable account adds GST',
+        (tester) async {
+      await tester.pumpWidget(_editHarness());
+      await tester.pumpAndSettle();
+      await _selectGlAccount(tester, 'Wages');
+      expect(fieldText(tester, 'GST'), '0.00');
+
+      await _selectGlAccount(tester, 'Postage');
+
+      expect(fieldText(tester, 'GST'), '10.00');
+      expect(fieldText(tester, 'Total'), '110.00');
+    });
+
+    testWidgets('switching between GST-applicable accounts keeps manual GST',
+        (tester) async {
+      await tester.pumpWidget(_editHarness());
+      await tester.pumpAndSettle();
+      await enter(tester, 'GST', '5.00');
+
+      await _selectGlAccount(tester, 'Postage');
+
+      expect(fieldText(tester, 'GST'), '5.00');
+      expect(fieldText(tester, 'Amt ex GST'), '105.00');
+    });
+
+    Widget contactHarness({required bool registered, TransactionEntry? initial}) =>
+        _withGstRateCache(MaterialApp(
+          home: Scaffold(
+            body: TransactionForm(
+              contacts: [
+                ContactEntry(
+                    id: 'c1',
+                    name: 'Acme',
+                    contactType: ContactType.company,
+                    gstRegistered: registered),
+              ],
+              glEntries: const [_gl],
+              nextMoneyOutReceipt: 'P-26002',
+              initial: initial,
+              initialDirection: GlDirection.moneyOut,
+              compact: true,
+              isSaving: false,
+              onSave: (_) {},
+            ),
+          ),
+        ));
+
+    testWidgets('marking the contact GST-registered while the form is open adds GST',
+        (tester) async {
+      await tester.pumpWidget(contactHarness(registered: false));
+      await tester.pumpAndSettle();
+      await _selectContact(tester, 'Acme');
+      await _selectGlAccount(tester, 'Stationery');
+      await enter(tester, 'Total', '220.00');
+      expect(fieldText(tester, 'GST'), '0.00');
+
+      await tester.pumpWidget(contactHarness(registered: true));
+      await tester.pumpAndSettle();
+
+      expect(fieldText(tester, 'GST'), '20.00');
+      expect(fieldText(tester, 'Amt ex GST'), '200.00');
+    });
+
+    testWidgets('a contacts refresh without a GST change keeps manual GST',
+        (tester) async {
+      await tester.pumpWidget(contactHarness(registered: true, initial: _tx));
+      await tester.pumpAndSettle();
+      await enter(tester, 'GST', '5.00');
+
+      await tester.pumpWidget(contactHarness(registered: true, initial: _tx));
+      await tester.pumpAndSettle();
+
+      expect(fieldText(tester, 'GST'), '5.00');
+    });
+  });
+
+  group('Reimbursement', () {
+    final Finder checkbox = find.byKey(const ValueKey('reimbursement-checkbox'));
+    String fieldText(WidgetTester tester, String label) => tester
+        .widget<TextFormField>(_fieldLabeled(label))
+        .controller!
+        .text;
+    bool ticked(WidgetTester tester) => tester.widget<Checkbox>(checkbox).value!;
+
+    Future<void> tick(WidgetTester tester) async {
+      await tester.tap(checkbox);
+      await tester.pumpAndSettle();
+    }
+
+    // Bob is not GST registered.
+    Future<void> addPayment(WidgetTester tester, String account) async {
+      await tester.pumpWidget(_addHarness());
+      await tester.pumpAndSettle();
+      await _selectContact(tester, 'Bob');
+      await _selectGlAccount(tester, account);
+    }
+
+    Widget editHarness({required int gstCents, List<TransactionEntry> splitLines = const []}) =>
+        _withGstRateCache(MaterialApp(
+          home: Scaffold(
+            body: TransactionForm(
+              contacts: _contacts,
+              glEntries: const [_gl, _glOther, _glNoGst],
+              nextMoneyOutReceipt: 'P-26002',
+              initial: TransactionEntry(
+                id: 't1',
+                contactId: 'c2',
+                generalLedgerId: 'gl1',
+                receiptNumber: 'P-26001',
+                description: '',
+                transactionType: 'debit',
+                amount: 11000 - gstCents,
+                gstAmount: gstCents,
+                totalAmount: 11000,
+                transactionDate: '2026-04-01',
+              ),
+              initialSplitLines: splitLines,
+              compact: true,
+              isSaving: false,
+              onSave: (_) {},
+            ),
+          ),
+        ));
+
+    testWidgets('ticked before the Total: GST is worked out for an unregistered contact',
+        (tester) async {
+      await addPayment(tester, 'Stationery');
+      expect(ticked(tester), isFalse);
+
+      await tick(tester);
+      await tester.enterText(_fieldLabeled('Total'), '110.00');
+      await tester.pump();
+
+      expect(fieldText(tester, 'GST'), '10.00');
+      expect(fieldText(tester, 'Amt ex GST'), '100.00');
+    });
+
+    testWidgets('ticking after the Total adds GST and unticking removes it',
+        (tester) async {
+      await addPayment(tester, 'Stationery');
+      await tester.enterText(_fieldLabeled('Total'), '110.00');
+      await tester.pump();
+      expect(fieldText(tester, 'GST'), '0.00');
+
+      await tick(tester);
+      expect(fieldText(tester, 'GST'), '10.00');
+
+      await tick(tester);
+      expect(fieldText(tester, 'GST'), '0.00');
+      expect(fieldText(tester, 'Amt ex GST'), '110.00');
+    });
+
+    testWidgets('a GST-exempt account still gives no GST', (tester) async {
+      await addPayment(tester, 'Wages');
+      await tick(tester);
+
+      await tester.enterText(_fieldLabeled('Total'), '110.00');
+      await tester.pump();
+
+      expect(fieldText(tester, 'GST'), '0.00');
+    });
+
+    testWidgets('editing a saved payment with GST to an unregistered contact '
+        'opens ticked and keeps calculating', (tester) async {
+      await tester.pumpWidget(editHarness(gstCents: 500));
+      await tester.pumpAndSettle();
+      expect(ticked(tester), isTrue);
+      expect(fieldText(tester, 'GST'), '5.00', reason: 'saved GST is untouched');
+
+      await tester.enterText(_fieldLabeled('Total'), '220.00');
+      await tester.pump();
+
+      expect(fieldText(tester, 'GST'), '20.00');
+    });
+
+    testWidgets('editing a saved payment without GST opens unticked',
+        (tester) async {
+      await tester.pumpWidget(editHarness(gstCents: 0));
+      await tester.pumpAndSettle();
+
+      expect(ticked(tester), isFalse);
+    });
+
+    testWidgets('applies to every line of a split', (tester) async {
+      await tester.pumpWidget(editHarness(gstCents: 0, splitLines: [
+        TransactionEntry(
+          id: 't2',
+          contactId: 'c2',
+          generalLedgerId: 'gl3',
+          receiptNumber: 'P-26001',
+          description: '',
+          transactionType: 'debit',
+          amount: 5500,
+          gstAmount: 0,
+          totalAmount: 5500,
+          transactionDate: '2026-04-01',
+          splitGroupId: 'g1',
+          splitLineNo: 2,
+        ),
+      ]));
+      await tester.pumpAndSettle();
+
+      await tick(tester);
+
+      expect(find.textContaining('Payment total \$165.00  (incl. GST \$15.00)'),
+          findsOneWidget);
+    });
+
+    testWidgets('is not offered on Money-In', (tester) async {
+      await tester.pumpWidget(_multiAccountHarness(GlDirection.moneyIn));
+      await tester.pumpAndSettle();
+
+      expect(checkbox, findsNothing);
+    });
+  });
+
   group('Account dropdown (replaces the Cash checkbox)', () {
     testWidgets('Money-In: selecting Cash shows the receipt number field',
         (tester) async {
