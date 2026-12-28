@@ -26,6 +26,7 @@ import '../models/payment_method.dart';
 import '../models/transaction_entry.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/bpay_file.dart';
+import '../utils/contact_matching.dart';
 import 'gl_account_dropdown.dart';
 
 enum _AmountAnchor { total, amount }
@@ -873,6 +874,34 @@ class TransactionFormState extends State<TransactionForm> {
     );
   }
 
+  /// Applies [contact] as the transaction's contact, along with the defaults
+  /// that follow from it (payment method and GST).
+  void _onContactSelected(ContactEntry contact) => setState(() {
+        _selectedContact = contact;
+        _contactTypedText = contact.name;
+        _paymentMethod =
+            contact.isBpay ? PaymentMethod.bpay : PaymentMethod.directDebit;
+        _recalculateGstFields();
+      });
+
+  /// Selects the existing contact matching the text typed in the Contact
+  /// field, if none is selected yet: the first one listed when [firstMatch],
+  /// otherwise only an unambiguous match. Text that matches nothing is left
+  /// alone, so a genuinely new contact can still be entered.
+  void _pickTypedContact(TextEditingController textController,
+      {bool firstMatch = false}) {
+    if (!mounted || widget.isSaving || !_hasUnmatchedContact) return;
+    final ContactEntry? match = firstMatch
+        ? matchContacts(widget.contacts, _contactTypedText).firstOrNull
+        : singleContactMatch(widget.contacts, _contactTypedText);
+    if (match == null) return;
+    textController.value = TextEditingValue(
+      text: match.name,
+      selection: TextSelection.collapsed(offset: match.name.length),
+    );
+    _onContactSelected(match);
+  }
+
   Widget _buildContactField(
       {InputDecoration? decoration, bool stretch = false}) {
     final fieldDecoration = (decoration ??
@@ -901,36 +930,45 @@ class TransactionFormState extends State<TransactionForm> {
       // under the field and a downward-only list is squashed to a single
       // row. Open towards whichever side has more room instead.
       optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
-      optionsBuilder: (textEditingValue) {
-        if (textEditingValue.text.isEmpty) return widget.contacts;
-        final q = textEditingValue.text.toLowerCase();
-        return widget.contacts.where((c) => c.name.toLowerCase().contains(q));
-      },
-      onSelected: (contact) => setState(() {
-        _selectedContact = contact;
-        _contactTypedText = contact.name;
-        _paymentMethod =
-            contact.isBpay ? PaymentMethod.bpay : PaymentMethod.directDebit;
-        _recalculateGstFields();
-      }),
+      optionsBuilder: (textEditingValue) =>
+          matchContacts(widget.contacts, textEditingValue.text),
+      onSelected: _onContactSelected,
       fieldViewBuilder: (context, textController, focusNode, _) {
-        return TextFormField(
-          controller: textController,
-          focusNode: focusNode,
-          enabled: !widget.isSaving,
-          expands: stretch,
-          maxLines: stretch ? null : 1,
-          textAlignVertical: stretch ? TextAlignVertical.center : null,
-          onChanged: (value) {
-            setState(() {
-              _contactTypedText = value;
-              if (_selectedContact != null && value != _selectedContact!.name) {
-                _selectedContact = null;
-                _recalculateGstFields();
-              }
-            });
+        // Wraps the input so typed text is matched to an existing contact on
+        // the way out, instead of silently creating a duplicate.
+        return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.tab &&
+                !HardwareKeyboard.instance.isShiftPressed) {
+              _pickTypedContact(textController, firstMatch: true);
+            }
+            // Never consumed: Tab must still move to the next field.
+            return KeyEventResult.ignored;
           },
-          decoration: fieldDecoration,
+          onFocusChange: (hasFocus) {
+            if (!hasFocus) _pickTypedContact(textController);
+          },
+          child: TextFormField(
+            controller: textController,
+            focusNode: focusNode,
+            enabled: !widget.isSaving,
+            expands: stretch,
+            maxLines: stretch ? null : 1,
+            textAlignVertical: stretch ? TextAlignVertical.center : null,
+            onChanged: (value) {
+              setState(() {
+                _contactTypedText = value;
+                if (_selectedContact != null && value != _selectedContact!.name) {
+                  _selectedContact = null;
+                  _recalculateGstFields();
+                }
+              });
+            },
+            decoration: fieldDecoration,
+          ),
         );
       },
       optionsViewBuilder: (context, onSelected, options) {
@@ -941,23 +979,26 @@ class TransactionFormState extends State<TransactionForm> {
           borderRadius: BorderRadius.circular(4),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 220, maxWidth: 400),
-            child: ListView.builder(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: options.length,
-              itemBuilder: (_, i) {
-                final c = options.elementAt(i);
-                return ListTile(
-                  dense: true,
-                  title: Text(c.name),
-                  subtitle: Text(
-                      c.contactType == ContactType.company
-                          ? 'Company'
-                          : 'Person',
-                      style: const TextStyle(fontSize: 11)),
-                  onTap: () => onSelected(c),
-                );
-              },
+            // Keeps Tab going to the next field rather than into this list.
+            child: ExcludeFocus(
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                itemCount: options.length,
+                itemBuilder: (_, i) {
+                  final c = options.elementAt(i);
+                  return ListTile(
+                    dense: true,
+                    title: Text(c.name),
+                    subtitle: Text(
+                        c.contactType == ContactType.company
+                            ? 'Company'
+                            : 'Person',
+                        style: const TextStyle(fontSize: 11)),
+                    onTap: () => onSelected(c),
+                  );
+                },
+              ),
             ),
           ),
         );

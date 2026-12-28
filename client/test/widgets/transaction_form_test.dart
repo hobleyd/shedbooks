@@ -15,7 +15,10 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shedbooks_client/models/bank_account_summary.dart';
@@ -992,5 +995,119 @@ void main() {
       expect(find.byKey(const ValueKey('payment-method-dropdown')), findsNothing);
       expect(saved!.paymentMethod, PaymentMethod.directDebit);
     });
+  });
+
+  group('Matching typed text to an existing contact', () {
+    const List<ContactEntry> contacts = [
+      ContactEntry(id: 'j', name: 'Joanne', contactType: ContactType.person, gstRegistered: false),
+      ContactEntry(id: 'a', name: 'Ann', contactType: ContactType.person, gstRegistered: false),
+      ContactEntry(id: 'e', name: 'Energy Co', contactType: ContactType.company, gstRegistered: true, isBpay: true),
+    ];
+
+    Future<void> pumpAndType(WidgetTester tester, String text,
+        {bool compact = true}) async {
+      await tester.pumpWidget(_withGstRateCache(MaterialApp(
+        home: Scaffold(
+          body: TransactionForm(
+            contacts: contacts,
+            // Growable: the full layout's GL dropdown sorts it in place.
+            glEntries: [_gl],
+            bankAccounts: const [_bankCash, _bankA],
+            nextMoneyOutReceipt: 'P-26002',
+            initialDirection: GlDirection.moneyOut,
+            compact: compact,
+            isSaving: false,
+            onSave: (_) {},
+          ),
+        ),
+      )));
+      await tester.pumpAndSettle();
+      await tester.enterText(_fieldLabeled('Contact'), text);
+      await tester.pumpAndSettle();
+    }
+
+    String contactText(WidgetTester tester) => tester
+        .widget<TextFormField>(_fieldLabeled('Contact'))
+        .controller!
+        .text;
+    final Finder selectedTick = find.byIcon(Icons.check_circle_outline);
+
+    for (final bool compact in [true, false]) {
+      testWidgets(
+          'Tab selects the first item listed and moves on (compact: $compact)',
+          (tester) async {
+        // Arrange
+        await pumpAndType(tester, 'n', compact: compact);
+
+        // Act
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+
+        // Assert
+        expect(contactText(tester), 'Joanne');
+        expect(selectedTick, findsOneWidget);
+        expect(find.byType(ListTile), findsNothing);
+        final EditableText input = tester.widget<EditableText>(find.descendant(
+            of: _fieldLabeled('Contact'), matching: find.byType(EditableText)));
+        expect(input.focusNode.hasFocus, isFalse);
+        expect(FocusManager.instance.primaryFocus, isNot(isA<FocusScopeNode>()));
+      });
+    }
+
+    testWidgets('Tab prefers an exact name over an earlier partial match',
+        (tester) async {
+      await pumpAndType(tester, 'ann ');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+
+      expect(contactText(tester), 'Ann');
+      expect(selectedTick, findsOneWidget);
+    });
+
+    testWidgets('Tab on an empty field selects nothing', (tester) async {
+      await pumpAndType(tester, '');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+
+      expect(contactText(tester), isEmpty);
+      expect(selectedTick, findsNothing);
+    });
+
+    testWidgets('Tab keeps a name that matches nobody as a new contact',
+        (tester) async {
+      await pumpAndType(tester, 'Zed');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+
+      expect(find.text('"Zed" will be added to contacts'), findsOneWidget);
+    });
+
+    testWidgets('clicking away selects the only match and its payment method',
+        (tester) async {
+      await pumpAndType(tester, 'ener');
+
+      await tester.tapAt(const Offset(790, 590),
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      expect(contactText(tester), 'Energy Co');
+      expect(selectedTick, findsOneWidget);
+      expect(_paymentMethodShowing('BPAY'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('clicking away selects nothing when several contacts match',
+        (tester) async {
+      await pumpAndType(tester, 'n');
+
+      await tester.tapAt(const Offset(790, 590),
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      expect(contactText(tester), 'n');
+      expect(selectedTick, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 }
