@@ -22,6 +22,7 @@ import '../../domain/entities/member.dart';
 import '../../domain/exceptions/member_exception.dart';
 import '../../domain/repositories/i_member_repository.dart';
 import '../encryption/field_encryptor.dart';
+import 'member_contact_sync.dart';
 
 /// PostgreSQL implementation of [IMemberRepository].
 ///
@@ -39,7 +40,7 @@ class PostgresMemberRepository implements IMemberRepository {
         _uuid = uuid ?? const Uuid();
 
   static const _columns = '''
-    id, entity_id, first_name, last_name, date_joined, membership_status,
+    id, entity_id, contact_id, first_name, last_name, date_joined, membership_status,
     membership_type_id, street_address, po_box, email, phone, date_of_birth,
     emergency_contact_name, emergency_contact_phone,
     woodworking_induction, metalworking_induction, gym_waiver,
@@ -69,42 +70,44 @@ class PostgresMemberRepository implements IMemberRepository {
     DateTime? gymWaiver,
   }) async {
     final id = _uuid.v4();
-    final result = await _pool.execute(
-      Sql.named('''
-        INSERT INTO members (
-          id, entity_id, first_name, last_name, date_joined, membership_status,
-          membership_type_id, street_address, po_box, email, phone, date_of_birth,
-          emergency_contact_name, emergency_contact_phone,
-          woodworking_induction, metalworking_induction, gym_waiver
-        ) VALUES (
-          @id::uuid, @entityId, @firstName, @lastName, @dateJoined, @membershipStatus,
-          @membershipTypeId::uuid, @streetAddress, @poBox, @email, @phone, @dateOfBirth,
-          @emergencyContactName, @emergencyContactPhone,
-          @woodworkingInduction, @metalworkingInduction, @gymWaiver
-        )
-        RETURNING $_columns
-      '''),
-      parameters: {
-        'id': id,
-        'entityId': entityId,
-        'firstName': firstName,
-        'lastName': lastName,
-        'dateJoined': dateJoined,
-        'membershipStatus': membershipStatus,
-        'membershipTypeId': membershipTypeId,
-        'streetAddress': _encStr(streetAddress),
-        'poBox': poBox,
-        'email': _encStr(email),
-        'phone': _encStr(phone),
-        'dateOfBirth': _encDate(dateOfBirth),
-        'emergencyContactName': _encStr(emergencyContactName),
-        'emergencyContactPhone': _encStr(emergencyContactPhone),
-        'woodworkingInduction': woodworkingInduction,
-        'metalworkingInduction': metalworkingInduction,
-        'gymWaiver': gymWaiver,
-      },
-    );
-    return _mapRow(result.first.toColumnMap());
+    return _pool.runTx((TxSession tx) async {
+      await MemberContactSync.lock(tx, entityId);
+      await tx.execute(
+        Sql.named('''
+          INSERT INTO members (
+            id, entity_id, first_name, last_name, date_joined, membership_status,
+            membership_type_id, street_address, po_box, email, phone, date_of_birth,
+            emergency_contact_name, emergency_contact_phone,
+            woodworking_induction, metalworking_induction, gym_waiver
+          ) VALUES (
+            @id::uuid, @entityId, @firstName, @lastName, @dateJoined, @membershipStatus,
+            @membershipTypeId::uuid, @streetAddress, @poBox, @email, @phone, @dateOfBirth,
+            @emergencyContactName, @emergencyContactPhone,
+            @woodworkingInduction, @metalworkingInduction, @gymWaiver
+          )
+        '''),
+        parameters: {
+          'id': id,
+          'entityId': entityId,
+          'firstName': firstName,
+          'lastName': lastName,
+          'dateJoined': dateJoined,
+          'membershipStatus': membershipStatus,
+          'membershipTypeId': membershipTypeId,
+          'streetAddress': _encStr(streetAddress),
+          'poBox': poBox,
+          'email': _encStr(email),
+          'phone': _encStr(phone),
+          'dateOfBirth': _encDate(dateOfBirth),
+          'emergencyContactName': _encStr(emergencyContactName),
+          'emergencyContactPhone': _encStr(emergencyContactPhone),
+          'woodworkingInduction': woodworkingInduction,
+          'metalworkingInduction': metalworkingInduction,
+          'gymWaiver': gymWaiver,
+        },
+      );
+      return (await _syncAndReload(tx, entityId, [id])).single;
+    });
   }
 
   @override
@@ -158,53 +161,55 @@ class PostgresMemberRepository implements IMemberRepository {
     DateTime? metalworkingInduction,
     DateTime? gymWaiver,
   }) async {
-    final result = await _pool.execute(
-      Sql.named('''
-        UPDATE members
-        SET first_name               = @firstName,
-            last_name                = @lastName,
-            date_joined              = @dateJoined,
-            membership_status        = @membershipStatus,
-            membership_type_id       = @membershipTypeId::uuid,
-            street_address           = @streetAddress,
-            po_box                   = @poBox,
-            email                    = @email,
-            phone                    = @phone,
-            date_of_birth            = @dateOfBirth,
-            emergency_contact_name   = @emergencyContactName,
-            emergency_contact_phone  = @emergencyContactPhone,
-            woodworking_induction    = @woodworkingInduction,
-            metalworking_induction   = @metalworkingInduction,
-            gym_waiver               = @gymWaiver,
-            etag                     = uuid_generate_v4()::text,
-            updated_at               = NOW()
-        WHERE id = @id::uuid
-          AND entity_id = @entityId
-          AND deleted_at IS NULL
-        RETURNING $_columns
-      '''),
-      parameters: {
-        'id': id,
-        'entityId': entityId,
-        'firstName': firstName,
-        'lastName': lastName,
-        'dateJoined': dateJoined,
-        'membershipStatus': membershipStatus,
-        'membershipTypeId': membershipTypeId,
-        'streetAddress': _encStr(streetAddress),
-        'poBox': poBox,
-        'email': _encStr(email),
-        'phone': _encStr(phone),
-        'dateOfBirth': _encDate(dateOfBirth),
-        'emergencyContactName': _encStr(emergencyContactName),
-        'emergencyContactPhone': _encStr(emergencyContactPhone),
-        'woodworkingInduction': woodworkingInduction,
-        'metalworkingInduction': metalworkingInduction,
-        'gymWaiver': gymWaiver,
-      },
-    );
-    if (result.isEmpty) throw MemberNotFoundException(id);
-    return _mapRow(result.first.toColumnMap());
+    return _pool.runTx((TxSession tx) async {
+      await MemberContactSync.lock(tx, entityId);
+      final result = await tx.execute(
+        Sql.named('''
+          UPDATE members
+          SET first_name               = @firstName,
+              last_name                = @lastName,
+              date_joined              = @dateJoined,
+              membership_status        = @membershipStatus,
+              membership_type_id       = @membershipTypeId::uuid,
+              street_address           = @streetAddress,
+              po_box                   = @poBox,
+              email                    = @email,
+              phone                    = @phone,
+              date_of_birth            = @dateOfBirth,
+              emergency_contact_name   = @emergencyContactName,
+              emergency_contact_phone  = @emergencyContactPhone,
+              woodworking_induction    = @woodworkingInduction,
+              metalworking_induction   = @metalworkingInduction,
+              gym_waiver               = @gymWaiver,
+              etag                     = uuid_generate_v4()::text,
+              updated_at               = NOW()
+          WHERE id = @id::uuid
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+        '''),
+        parameters: {
+          'id': id,
+          'entityId': entityId,
+          'firstName': firstName,
+          'lastName': lastName,
+          'dateJoined': dateJoined,
+          'membershipStatus': membershipStatus,
+          'membershipTypeId': membershipTypeId,
+          'streetAddress': _encStr(streetAddress),
+          'poBox': poBox,
+          'email': _encStr(email),
+          'phone': _encStr(phone),
+          'dateOfBirth': _encDate(dateOfBirth),
+          'emergencyContactName': _encStr(emergencyContactName),
+          'emergencyContactPhone': _encStr(emergencyContactPhone),
+          'woodworkingInduction': woodworkingInduction,
+          'metalworkingInduction': metalworkingInduction,
+          'gymWaiver': gymWaiver,
+        },
+      );
+      if (result.affectedRows == 0) throw MemberNotFoundException(id);
+      return (await _syncAndReload(tx, entityId, [id])).single;
+    });
   }
 
   @override
@@ -373,11 +378,12 @@ class PostgresMemberRepository implements IMemberRepository {
     required String entityId,
     required List<MemberImportData> members,
   }) async {
-    final results = <Member>[];
-    await _pool.runTx((tx) async {
+    return _pool.runTx((TxSession tx) async {
+      await MemberContactSync.lock(tx, entityId);
+      final List<String> ids = [];
       for (final m in members) {
         final id = _uuid.v4();
-        final result = await tx.execute(
+        await tx.execute(
           Sql.named('''
             INSERT INTO members (
               id, entity_id, first_name, last_name, date_joined, membership_status,
@@ -390,7 +396,6 @@ class PostgresMemberRepository implements IMemberRepository {
               @emergencyContactName, @emergencyContactPhone,
               @woodworkingInduction, @metalworkingInduction, @gymWaiver
             )
-            RETURNING $_columns
           '''),
           parameters: {
             'id': id,
@@ -411,10 +416,33 @@ class PostgresMemberRepository implements IMemberRepository {
             'gymWaiver': m.gymWaiver,
           },
         );
-        results.add(_mapRow(result.first.toColumnMap()));
+        ids.add(id);
       }
+      return _syncAndReload(tx, entityId, ids);
     });
-    return results;
+  }
+
+  /// Brings the entity's contacts in step with its members, then returns the
+  /// members in [ids], in that order.
+  Future<List<Member>> _syncAndReload(
+    TxSession tx,
+    String entityId,
+    List<String> ids,
+  ) async {
+    await MemberContactSync.run(tx, entityId);
+    final Result result = await tx.execute(
+      Sql.named('''
+        SELECT $_columns
+        FROM members
+        WHERE id = ANY(string_to_array(@ids, ',')::uuid[])
+          AND entity_id = @entityId
+      '''),
+      parameters: {'ids': ids.join(','), 'entityId': entityId},
+    );
+    final Map<String, Member> byId = {
+      for (final ResultRow row in result) row.toColumnMap()['id'].toString(): _mapRow(row.toColumnMap()),
+    };
+    return [for (final String id in ids) byId[id]!];
   }
 
   Member _mapRow(Map<String, dynamic> row) {
@@ -427,6 +455,7 @@ class PostgresMemberRepository implements IMemberRepository {
     return Member(
       id: row['id'].toString(),
       entityId: row['entity_id'] as String,
+      contactId: row['contact_id']?.toString(),
       firstName: row['first_name'] as String,
       lastName: row['last_name'] as String,
       dateJoined: _date(row['date_joined']),

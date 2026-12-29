@@ -373,7 +373,7 @@ Soft-deletes the record. **Response `204`**. `404` if not found.
 
 ### Contacts
 
-A contact represents a person or company that appears on transactions.
+A contact represents a person or company that appears on transactions. Every member is also a contact.
 
 #### Schema
 
@@ -383,6 +383,7 @@ A contact represents a person or company that appears on transactions.
 | `name` | `string` | Display name (max 500 chars) |
 | `contactType` | `"person" \| "company"` | Classification |
 | `gstRegistered` | `boolean` | Whether the contact holds a GST registration. Always `false` for `person`. |
+| `memberId` | `string (uuid) \| null` | The member this contact belongs to. Their name and type can't be changed here |
 | `createdAt` | `string (date-time)` | ISO 8601 UTC timestamp |
 | `updatedAt` | `string (date-time)` | ISO 8601 UTC timestamp |
 
@@ -448,7 +449,23 @@ PUT /contacts/{id}
 DELETE /contacts/{id}
 ```
 
-Soft-deletes the record. **Response `204`**. `404` if not found.
+Soft-deletes the record. **Response `204`**. `404` if not found, `409` if the contact is a member or has transactions or invoices.
+
+##### Merge contacts
+```
+POST /contacts/merge
+```
+
+**Request body** — `{ "keepId": "<uuid>", "mergeIds": ["<uuid>"] }`
+
+Moves transactions, invoices and the member link to the kept contact and deletes the others. The kept contact's payment details are used when complete, otherwise the first complete set among the others. **Response `200`** — the surviving contact. `409` if they belong to different members.
+
+##### Link a contact to a member
+```
+PUT /contacts/{id}/member
+```
+
+**Request body** — `{ "memberId": "<uuid>" }`. **Response `200`** — the member's contact. `409` if the contact is a company or another member.
 
 ---
 

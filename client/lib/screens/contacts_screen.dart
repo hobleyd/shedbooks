@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../widgets/merge_contacts_dialog.dart';
 import '../widgets/pinned_footer_table.dart';
 
 import '../models/contact_entry.dart';
@@ -31,6 +32,9 @@ import '../services/navigation_guard.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/read_only_field.dart';
+
+/// Which contacts the table shows.
+enum _ContactFilter { all, members, others }
 
 enum _AbnLookupState { idle, loading, found, notFound, error }
 
@@ -48,6 +52,13 @@ class _ContactRow {
   bool isBpay;
   _AbnLookupState abnLookupState;
   final bool isNew;
+
+  /// The member this contact belongs to; their name and type are fixed here.
+  final String? memberId;
+
+  /// Invoice address. Not shown here, but a save replaces every field, so it
+  /// is passed through unchanged.
+  final String? address;
   final String _origName;
   final String? _origAbn;
   final String? _origBsb;
@@ -72,6 +83,8 @@ class _ContactRow {
         isBpay = e.isBpay,
         abnLookupState = _AbnLookupState.idle,
         isNew = false,
+        memberId = e.memberId,
+        address = e.address,
         _origName = e.name,
         _origAbn = e.abn,
         _origBsb = e.bsb,
@@ -96,6 +109,8 @@ class _ContactRow {
         isBpay = false,
         abnLookupState = _AbnLookupState.idle,
         isNew = true,
+        memberId = null,
+        address = null,
         _origName = '',
         _origAbn = null,
         _origBsb = null,
@@ -105,6 +120,25 @@ class _ContactRow {
         _origReference = null,
         _origContactType = ContactType.person,
         _origGstRegistered = false;
+
+  /// Whether this contact belongs to a member.
+  bool get isMember => memberId != null;
+
+  /// The row's current values as a [ContactEntry]. Only for saved rows.
+  ContactEntry toEntry() => ContactEntry(
+        id: id!,
+        name: nameController.text,
+        contactType: contactType,
+        gstRegistered: gstRegistered,
+        abn: contactType == ContactType.company ? abnController.text.trim() : null,
+        bsb: isBpay ? null : bsbController.text.replaceAll('-', '').trim(),
+        accountNumber: isBpay ? null : accountNumberController.text.trim(),
+        isBpay: isBpay,
+        bpayBillerCode: isBpay ? billerCodeController.text.trim() : null,
+        bpayReference: isBpay ? referenceController.text.trim() : null,
+        address: address,
+        memberId: memberId,
+      );
 
   bool get isModified {
     if (isNew) return false;
@@ -177,10 +211,23 @@ class _ContactsScreenState extends State<ContactsScreen> {
   bool _sortAscending = true;
   final Set<String> _selectedIds = {};
   Set<String> _contactsWithTransactions = {};
+  _ContactFilter _filter = _ContactFilter.all;
+
+  // Kept because providers can't be looked up in dispose().
+  late final NavigationGuard _navigationGuard;
+
+  /// The rows the filter lets through. New rows always show, so an unsaved
+  /// one can't get lost.
+  List<_ContactRow> get _visibleRows => switch (_filter) {
+        _ContactFilter.all => _rows,
+        _ContactFilter.members => _rows.where((r) => r.isNew || r.isMember).toList(),
+        _ContactFilter.others => _rows.where((r) => r.isNew || !r.isMember).toList(),
+      };
 
   @override
   void initState() {
     super.initState();
+    _navigationGuard = context.read<NavigationGuard>();
     _load();
   }
 
@@ -190,7 +237,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
       row.dispose();
     }
     _scrollController.dispose();
-    context.read<NavigationGuard>().setDirty(false);
+    _navigationGuard.setDirty(false);
     super.dispose();
   }
 
@@ -289,12 +336,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
         child: Row(
           mainAxisAlignment: align,
           children: [
-            Text(
-              label,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
-                  ?.copyWith(fontWeight: FontWeight.bold),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context)
+                    .textTheme
+                    .labelLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
             if (isActive) ...[
               const SizedBox(width: 2),
@@ -334,9 +385,9 @@ class _ContactsScreenState extends State<ContactsScreen> {
     });
   }
 
-  void _deleteRow(int index) {
+  void _deleteRow(_ContactRow row) {
     setState(() {
-      final row = _rows.removeAt(index);
+      _rows.remove(row);
       if (!row.isNew && row.id != null) {
         _pendingDeletions.add(row.id!);
       }
@@ -378,29 +429,35 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   Future<void> _discard() => _load();
 
+  /// Reports a problem with [row], showing every row first if the filter
+  /// hides it.
+  void _showRowError(_ContactRow row, String message) {
+    if (!_visibleRows.contains(row)) setState(() => _filter = _ContactFilter.all);
+    _showSnackbar('Row ${_visibleRows.indexOf(row) + 1}: $message');
+  }
+
   Future<void> _save() async {
-    for (int i = 0; i < _rows.length; i++) {
-      final row = _rows[i];
+    for (final row in _rows) {
       if (row.nameController.text.trim().isEmpty) {
-        _showSnackbar('Row ${i + 1}: name must not be empty');
+        _showRowError(row, 'name must not be empty');
         return;
       }
       if (row.contactType == ContactType.company) {
         final abn = row.abnController.text.trim();
         if (!RegExp(r'^\d{11}$').hasMatch(abn)) {
-          _showSnackbar('Row ${i + 1}: ABN must be 11 digits for a company');
+          _showRowError(row, 'ABN must be 11 digits for a company');
           return;
         }
       }
       if (row.isBpay) {
         final billerCode = row.billerCodeController.text.trim();
         if (billerCode.isNotEmpty && !RegExp(r'^\d{3,10}$').hasMatch(billerCode)) {
-          _showSnackbar('Row ${i + 1}: BPAY biller code must be 3-10 digits');
+          _showRowError(row, 'BPAY biller code must be 3-10 digits');
           return;
         }
         final reference = row.referenceController.text.trim();
         if (reference.isNotEmpty && !RegExp(r'^\d{2,20}$').hasMatch(reference)) {
-          _showSnackbar('Row ${i + 1}: BPAY reference must be 2-20 digits');
+          _showRowError(row, 'BPAY reference must be 2-20 digits');
           return;
         }
       }
@@ -439,6 +496,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               row.isBpay ? row.billerCodeController.text.trim() : '',
           'bpayReference':
               row.isBpay ? row.referenceController.text.trim() : '',
+          'address': row.address,
         });
 
         if (row.isNew) {
@@ -477,38 +535,25 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _mergeContacts() async {
     if (_selectedIds.length < 2) return;
 
-    // Preserve current list order: first selected row is the survivor.
-    final ordered = _rows
-        .where((r) => r.id != null && _selectedIds.contains(r.id))
-        .toList();
-    final keepId = ordered.first.id!;
-    final keepName = ordered.first.nameController.text;
-    final mergeIds = ordered.skip(1).map((r) => r.id!).toList();
+    final List<ContactEntry> selected = [
+      for (final row in _rows)
+        if (row.id != null && _selectedIds.contains(row.id)) row.toEntry(),
+    ];
+    if (selected.where((c) => c.isMember).length > 1) {
+      _showSnackbar('These contacts belong to different members, so they can\'t be merged. '
+          'If a member is entered twice, delete the duplicate on the Membership screen first.');
+      return;
+    }
 
-    final confirmed = await showDialog<bool>(
+    final String? keepId = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Merge contacts'),
-        content: Text(
-          '${mergeIds.length} contact${mergeIds.length == 1 ? '' : 's'} will be '
-          'merged into "$keepName". All their transactions will be reassigned '
-          'and the other contact${mergeIds.length == 1 ? '' : 's'} deleted. '
-          'This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Merge'),
-          ),
-        ],
-      ),
+      builder: (_) => MergeContactsDialog(contacts: selected),
     );
-
-    if (confirmed != true || !mounted) return;
+    if (keepId == null || !mounted) return;
+    final List<String> mergeIds = [
+      for (final ContactEntry c in selected)
+        if (c.id != keepId) c.id,
+    ];
 
     setState(() => _merging = true);
 
@@ -590,6 +635,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
     return Row(
       children: [
         Text('Contacts', style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(width: 24),
+        SegmentedButton<_ContactFilter>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: _ContactFilter.all, label: Text('All')),
+            ButtonSegment(value: _ContactFilter.members, label: Text('Members')),
+            ButtonSegment(value: _ContactFilter.others, label: Text('Others')),
+          ],
+          selected: {_filter},
+          onSelectionChanged: (Set<_ContactFilter> s) => setState(() => _filter = s.first),
+        ),
         const Spacer(),
         if (_selectedIds.length >= 2 && canEdit) ...[
           FilledButton.icon(
@@ -652,12 +708,15 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   Widget _buildTable() {
     final bool canEdit = context.watch<PermissionService>().canWritePage(PermissionPage.adminContacts);
+    final List<_ContactRow> rows = _visibleRows;
     return PinnedFooterTable(
       header: _buildTableHeader(),
       controller: _scrollController,
-      itemCount: _rows.length,
-      itemBuilder: (_, i) => _buildTableRow(i),
-      emptyMessage: 'No contacts yet. Use "Add contact" to create one.',
+      itemCount: rows.length,
+      itemBuilder: (_, i) => _buildTableRow(rows[i]),
+      emptyMessage: _rows.isEmpty
+          ? 'No contacts yet. Use "Add contact" to create one.'
+          : 'No contacts match this filter.',
       footer: TableAddButton(
         label: 'Add contact',
         onPressed: (_saving || !canEdit) ? null : _addRow,
@@ -709,8 +768,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
   }
 
-  Widget _buildTableRow(int index) {
-    final row = _rows[index];
+  Widget _buildTableRow(_ContactRow row) {
     final isCompany = row.contactType == ContactType.company;
     final isSelected = row.id != null && _selectedIds.contains(row.id);
     final hasTxns = row.id != null && _contactsWithTransactions.contains(row.id);
@@ -759,13 +817,15 @@ class _ContactsScreenState extends State<ContactsScreen> {
             child: TextFormField(
               controller: row.nameController,
               focusNode: row.nameFocusNode,
-              readOnly: _saving || !canEdit,
-              decoration: readOnlyDecoration(const InputDecoration(
-                border: OutlineInputBorder(),
+              readOnly: _saving || !canEdit || row.isMember,
+              decoration: readOnlyDecoration(InputDecoration(
+                border: const OutlineInputBorder(),
                 contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 isDense: true,
-              ), readOnly: _saving || !canEdit),
+                suffixIcon: row.isMember ? const _MemberBadge() : null,
+                suffixIconConstraints: const BoxConstraints(),
+              ), readOnly: _saving || !canEdit || row.isMember),
               onChanged: (_) => _markDirty(),
             ),
           ),
@@ -794,7 +854,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     child: Text('Company'),
                   ),
                 ],
-                onChanged: (_saving || !canEdit)
+                onChanged: (_saving || !canEdit || row.isMember)
                     ? null
                     : (value) {
                         if (value == null) return;
@@ -966,17 +1026,21 @@ class _ContactsScreenState extends State<ContactsScreen> {
             child: IconButton(
               icon: Icon(
                 Icons.delete_outline,
-                color: hasTxns
+                color: hasTxns || row.isMember
                     ? Theme.of(context)
                         .colorScheme
                         .onSurface
                         .withValues(alpha: 0.38)
                     : Theme.of(context).colorScheme.error,
               ),
-              onPressed: (busy || hasTxns || !canEdit) ? null : () => _deleteRow(index),
-              tooltip: hasTxns
-                  ? 'Cannot delete: contact has transactions'
-                  : 'Delete',
+              onPressed: (busy || hasTxns || row.isMember || !canEdit)
+                  ? null
+                  : () => _deleteRow(row),
+              tooltip: row.isMember
+                  ? 'Cannot delete: contact is a member'
+                  : hasTxns
+                      ? 'Cannot delete: contact has transactions'
+                      : 'Delete',
             ),
           ),
           SizedBox(
@@ -1084,6 +1148,34 @@ class _ContactsScreenState extends State<ContactsScreen> {
           hintText: isCompany ? '11 digits' : '—',
           suffixIcon: suffixIcon,
         ), readOnly: _saving || !isCompany || !canEdit),
+      ),
+    );
+  }
+}
+
+/// Marks a contact that belongs to a member, inside its name field.
+class _MemberBadge extends StatelessWidget {
+  const _MemberBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: 'A member\'s name is changed on the Membership screen',
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: cs.secondaryContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          'Member',
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: cs.onSecondaryContainer),
+        ),
       ),
     );
   }

@@ -32,8 +32,9 @@ class _MockPayments extends Mock implements IMembershipPaymentRepository {}
 
 class _MockFees extends Mock implements IMembershipFeeRepository {}
 
-Member _member(String id, String first, String last) => Member(
+Member _member(String id, String first, String last, {String? contactId}) => Member(
       id: id,
+      contactId: contactId,
       entityId: 'e1',
       firstName: first,
       lastName: last,
@@ -120,6 +121,26 @@ void main() {
     expect(result.payerContactIdsByMemberId, {
       'm1': ['c1', 'c9'],
     });
+    expect(result.unmatchedPayers, isEmpty);
+  });
+
+  test('the link wins over the name, and tells apart members sharing a name', () async {
+    // Arrange
+    when(() => members.findAll(entityId: 'e1')).thenAnswer((_) async => [
+          _member('m1', 'John', 'Smith', contactId: 'c1'),
+          _member('m2', 'John', 'Smith', contactId: 'c2'),
+        ]);
+    when(() => payments.findPayments(entityId: 'e1', glLabel: '4-2010-90'))
+        .thenAnswer((_) async => [
+              _pay('c1', 'John Smith', DateTime.utc(2026, 2, 1), 6000),
+              _pay('c2', 'J Smith', DateTime.utc(2025, 2, 1), 6000),
+            ]);
+
+    // Act
+    final MembershipPaymentStatus result = await sut.execute(entityId: 'e1');
+
+    // Assert
+    expect(result.paidThroughByMemberId, {'m1': 2026, 'm2': 2025});
     expect(result.unmatchedPayers, isEmpty);
   });
 

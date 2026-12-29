@@ -23,7 +23,7 @@ import '../../domain/repositories/i_membership_fee_repository.dart';
 import '../../domain/repositories/i_membership_payment_repository.dart';
 import '../../domain/services/membership_payment_calculator.dart';
 
-/// Membership payments from a contact whose name matches no member.
+/// Membership payments from a contact that is not a member.
 class UnmatchedMembershipPayer {
   final String contactId;
   final String contactName;
@@ -50,7 +50,7 @@ class MembershipPaymentStatus {
   /// member, sorted. Members with no matching payments are absent.
   final Map<String, List<String>> payerContactIdsByMemberId;
 
-  /// Contacts with membership payments that match no member by name,
+  /// Contacts with membership payments that belong to no member,
   /// ordered by contact name.
   final List<UnmatchedMembershipPayer> unmatchedPayers;
 
@@ -63,8 +63,9 @@ class MembershipPaymentStatus {
 
 /// Works out each member's latest fully-paid membership year from the
 /// Money-In transactions coded to the Membership GL account, matching each
-/// paying contact to members by name ("First Last", case- and
-/// whitespace-insensitive).
+/// paying contact to the member it is linked to. A contact linked to nobody is
+/// matched by name instead ("First Last", case- and whitespace-insensitive),
+/// which covers duplicate contacts that haven't been merged yet.
 class GetMembershipPaymentStatusUseCase {
   final IMemberRepository _members;
   final IMembershipPaymentRepository _payments;
@@ -82,41 +83,39 @@ class GetMembershipPaymentStatusUseCase {
     final List<MembershipFee> fees = await _fees.findAll(entityId: entityId);
     final Map<int, int> feesByYear = {for (final MembershipFee f in fees) f.year: f.feeCents};
 
+    final Map<String, Member> memberByContactId = {};
     final Map<String, List<Member>> membersByName = {};
     for (final Member m in members) {
+      final String? contactId = m.contactId;
+      if (contactId != null) memberByContactId[contactId] = m;
       final String key = MembershipPaymentCalculator.normaliseName('${m.firstName} ${m.lastName}');
       membersByName.putIfAbsent(key, () => []).add(m);
     }
 
-    // Payments grouped by normalised contact name, so two contacts spelt the
-    // same way (e.g. a duplicate contact) pool towards one member.
-    final Map<String, List<MembershipPayment>> paymentsByName = {};
+    final Map<String, List<MembershipPayment>> paymentsByMemberId = {};
+    final List<MembershipPayment> unmatchedPayments = [];
     for (final MembershipPayment p in payments) {
-      final String key = MembershipPaymentCalculator.normaliseName(p.contactName);
-      paymentsByName.putIfAbsent(key, () => []).add(p);
+      final Member? linked = memberByContactId[p.contactId];
+      final List<Member> matched = linked != null
+          ? [linked]
+          : membersByName[MembershipPaymentCalculator.normaliseName(p.contactName)] ?? const [];
+      if (matched.isEmpty) unmatchedPayments.add(p);
+      for (final Member m in matched) {
+        paymentsByMemberId.putIfAbsent(m.id, () => []).add(p);
+      }
     }
 
     final Map<String, int> paidThrough = {};
     final Map<String, List<String>> payerContactIds = {};
-    final List<UnmatchedMembershipPayer> unmatched = [];
-    paymentsByName.forEach((String name, List<MembershipPayment> group) {
-      final List<Member>? matched = membersByName[name];
-      if (matched == null) {
-        unmatched.addAll(_unmatchedByContact(group));
-        return;
-      }
-      final List<String> contactIds =
+    paymentsByMemberId.forEach((String memberId, List<MembershipPayment> group) {
+      payerContactIds[memberId] =
           group.map((MembershipPayment p) => p.contactId).toSet().toList()..sort();
-      for (final Member m in matched) {
-        payerContactIds[m.id] = contactIds;
-      }
       final int? year = MembershipPaymentCalculator.paidThroughYear(group, feesByYear);
-      if (year == null) return;
-      for (final Member m in matched) {
-        paidThrough[m.id] = year;
-      }
+      if (year != null) paidThrough[memberId] = year;
     });
 
+    final List<UnmatchedMembershipPayer> unmatched =
+        _unmatchedByContact(unmatchedPayments).toList();
     unmatched.sort((a, b) => a.contactName.toLowerCase().compareTo(b.contactName.toLowerCase()));
     return MembershipPaymentStatus(
       paidThroughByMemberId: paidThrough,

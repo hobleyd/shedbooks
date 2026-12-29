@@ -31,6 +31,9 @@ class ContactResponse {
   final String? bpayBillerCode;
   final String? bpayReference;
   final String? address;
+
+  /// The member this contact belongs to, or null when it isn't a member.
+  final String? memberId;
   final String createdAt;
   final String updatedAt;
 
@@ -46,6 +49,7 @@ class ContactResponse {
     this.bpayBillerCode,
     this.bpayReference,
     this.address,
+    this.memberId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -63,6 +67,7 @@ class ContactResponse {
       bpayBillerCode: entity.bpayBillerCode,
       bpayReference: entity.bpayReference,
       address: entity.address,
+      memberId: entity.memberId,
       createdAt: entity.createdAt.toUtc().toIso8601String(),
       updatedAt: entity.updatedAt.toUtc().toIso8601String(),
     );
@@ -80,6 +85,7 @@ class ContactResponse {
         'bpayBillerCode': bpayBillerCode,
         'bpayReference': bpayReference,
         'address': address,
+        'memberId': memberId,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
       };

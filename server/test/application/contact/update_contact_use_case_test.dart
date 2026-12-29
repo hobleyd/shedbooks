@@ -44,9 +44,45 @@ void main() {
     repository = MockContactRepository();
     sut = UpdateContactUseCase(repository);
     registerFallbackValue(ContactType.person);
+    when(() => repository.findById(tId, entityId: any(named: 'entityId')))
+        .thenAnswer((_) async => tUpdated);
   });
 
   group('UpdateContactUseCase', () {
+    test("a member's contact can't be renamed or made a company", () async {
+      // Arrange
+      when(() => repository.findById(tId, entityId: 'entity-1')).thenAnswer((_) async => Contact(
+            id: tId,
+            name: 'Ada Lovelace',
+            contactType: ContactType.person,
+            gstRegistered: false,
+            memberId: 'm1',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ));
+
+      // Act / Assert
+      await expectLater(
+        () => sut.execute(
+            id: tId,
+            entityId: 'entity-1',
+            name: 'Ada King',
+            contactType: ContactType.person,
+            gstRegistered: false),
+        throwsA(isA<ContactValidationException>()),
+      );
+      await expectLater(
+        () => sut.execute(
+            id: tId,
+            entityId: 'entity-1',
+            name: 'Ada Lovelace',
+            contactType: ContactType.company,
+            gstRegistered: false,
+            abn: '51824753556'),
+        throwsA(isA<ContactValidationException>()),
+      );
+    });
+
     test('updates and returns the updated entity', () async {
       // Arrange
       when(

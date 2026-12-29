@@ -112,7 +112,7 @@ class _ImportCashflowManagerScreenState
       final cache = context.read<ReferenceDataCache>();
       final results = await Future.wait([
         cache.ensureGlLoaded(),
-        cache.ensureContactsLoaded(),
+        cache.refreshContacts(), // members add contacts too
         context.read<ApiClient>().get('/transactions/cfm-gl-mappings'),
       ]);
       if (!mounted) return;

@@ -109,6 +109,11 @@ components:
         gstRegistered:
           type: boolean
           description: Always false when contactType is person
+        memberId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The active member this contact belongs to. Such a contact can't be renamed, made a company or deleted
         createdAt:
           type: string
           format: date-time
@@ -481,9 +486,9 @@ components:
         payerContactIdsByMemberId:
           type: object
           description: >
-            Ids of the contacts whose membership payments are matched to each
-            member by name (more than one when duplicate contacts share the
-            name). Members with no matching payments are absent.
+            Ids of the contacts whose membership payments count towards each
+            member: the member's own contact, plus any unlinked contact with
+            the member's name. Members with no matching payments are absent.
           additionalProperties:
             type: array
             items:
@@ -491,7 +496,7 @@ components:
               format: uuid
         unmatchedPayers:
           type: array
-          description: Contacts with membership payments whose name matches no member
+          description: Contacts with membership payments that belong to no member
           items:
             type: object
             required: [contactId, contactName, paymentCount, totalCents, lastPaymentDate]
@@ -1553,6 +1558,111 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /contacts/merge:
+    post:
+      summary: Merge contacts into one
+      description: >
+        Moves the merged contacts' transactions, invoices and member link to
+        the kept contact, then deletes them. The kept contact's own payment
+        details are kept when complete; otherwise they come from the first
+        merged contact with a complete set.
+      operationId: mergeContacts
+      tags: [Contact]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keepId, mergeIds]
+              properties:
+                keepId:
+                  type: string
+                  format: uuid
+                mergeIds:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: The surviving contact
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contact'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The contacts belong to different members, or a member would become a company
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /contacts/{id}/member:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      summary: Record that a contact is a member
+      description: >
+        Merges the contact into the member's own contact, or makes it the
+        member's contact when they don't have one.
+      operationId: linkContactToMember
+      tags: [Contact]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId]
+              properties:
+                memberId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: The member's contact
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contact'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Contact or member not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The contact is a company or belongs to another member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /contacts/{id}:
     parameters:
       - name: id
@@ -1637,6 +1747,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The contact is a member, or has transactions or invoices
           content:
             application/json:
               schema:

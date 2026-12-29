@@ -18,17 +18,20 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:shelf/shelf.dart';
+import 'package:uuid/uuid.dart';
 import '../request_identity.dart';
 
 import '../../application/contact/create_contact_use_case.dart';
 import '../../application/contact/delete_contact_use_case.dart';
 import '../../application/contact/get_contact_use_case.dart';
+import '../../application/contact/link_contact_to_member_use_case.dart';
 import '../../application/contact/list_contacts_use_case.dart';
 import '../../application/contact/merge_contacts_use_case.dart';
 import '../../application/contact/update_contact_use_case.dart';
 import '../../domain/entities/contact.dart';
 import '../../domain/enums/app_role.dart';
 import '../../domain/exceptions/contact_exception.dart';
+import '../../domain/exceptions/member_exception.dart';
 import '../audit_changes.dart';
 import '../dto/contact_response.dart';
 import '../dto/create_contact_request.dart';
@@ -43,6 +46,7 @@ class ContactHandler {
   final UpdateContactUseCase _update;
   final DeleteContactUseCase _delete;
   final MergeContactsUseCase _merge;
+  final LinkContactToMemberUseCase _linkToMember;
 
   const ContactHandler({
     required CreateContactUseCase create,
@@ -51,12 +55,14 @@ class ContactHandler {
     required UpdateContactUseCase update,
     required DeleteContactUseCase delete,
     required MergeContactsUseCase merge,
+    required LinkContactToMemberUseCase linkToMember,
   })  : _create = create,
         _get = get,
         _list = list,
         _update = update,
         _delete = delete,
-        _merge = merge;
+        _merge = merge,
+        _linkToMember = linkToMember;
 
   /// GET /contacts
   Future<Response> handleList(Request request) async {
@@ -222,6 +228,8 @@ class ContactHandler {
       return _notFound(e.message);
     } on ContactInUseException catch (e) {
       return _conflict(e.message);
+    } on ContactMemberConflictException catch (e) {
+      return _conflict(e.message);
     }
   }
 
@@ -229,8 +237,9 @@ class ContactHandler {
   ///
   /// Body: `{ "keepId": "<uuid>", "mergeIds": ["<uuid>", ...] }`
   ///
-  /// Reassigns all transactions from the merge contacts to the kept contact,
-  /// soft-deletes the merge contacts, and returns the surviving contact.
+  /// Moves the merge contacts' transactions, invoices and member link to the
+  /// kept contact, fills in payment details it lacks, soft-deletes the merge
+  /// contacts, and returns the surviving contact.
   Future<Response> handleMerge(Request request) async {
     final entityId = _entityId(request);
     if (entityId == null) return _orgRequired();
@@ -257,7 +266,7 @@ class ContactHandler {
     }
 
     try {
-      final (:kept, :mergedNames) = await _merge.execute(
+      final (:kept, :mergedNames, :paymentDetailsFrom) = await _merge.execute(
         keepId: keepId,
         mergeIds: mergeIds,
         entityId: entityId,
@@ -265,15 +274,66 @@ class ContactHandler {
       _auditChanges(request)?.set({
         'kept': kept.name,
         'merged': mergedNames,
+        if (paymentDetailsFrom != null) 'paymentDetailsFrom': paymentDetailsFrom,
       });
       return Response.ok(
-        ContactResponse.fromEntity(kept).toJsonString(),
+        ContactResponse.fromEntity(_visibleTo(request, kept)).toJsonString(),
         headers: _jsonHeaders,
       );
     } on ContactNotFoundException catch (e) {
       return _notFound(e.message);
+    } on ContactMemberConflictException catch (e) {
+      return _conflict(e.message);
     }
   }
+
+  /// PUT /contacts/:id/member
+  ///
+  /// Body: `{ "memberId": "<uuid>" }`
+  ///
+  /// Records that the contact is that member, merging it into the member's
+  /// own contact when they already have one. Returns the member's contact.
+  Future<Response> handleLinkToMember(Request request, String id) async {
+    final String? entityId = _entityId(request);
+    if (entityId == null) return _orgRequired();
+
+    final Object? memberId;
+    try {
+      memberId = (jsonDecode(await request.readAsString()) as Map<String, dynamic>)['memberId'];
+    } catch (_) {
+      return _badRequest('Request body must be valid JSON');
+    }
+    if (memberId is! String || !Uuid.isValidUUID(fromString: memberId)) {
+      return _badRequest('memberId must be a UUID');
+    }
+
+    try {
+      final Contact before = await _get.execute(id, entityId: entityId);
+      final (:contact, :merged) =
+          await _linkToMember.execute(contactId: id, memberId: memberId, entityId: entityId);
+      _auditChanges(request)?.set({
+        'contact': before.name,
+        'member': contact.name,
+        'memberId': memberId,
+        'mergedIntoMemberContact': merged,
+      });
+      return Response.ok(
+        ContactResponse.fromEntity(_visibleTo(request, contact)).toJsonString(),
+        headers: _jsonHeaders,
+      );
+    } on ContactNotFoundException catch (e) {
+      return _notFound(e.message);
+    } on MemberNotFoundException catch (e) {
+      return _notFound(e.message);
+    } on ContactMemberConflictException catch (e) {
+      return _conflict(e.message);
+    }
+  }
+
+  /// [contact] with its payment details removed unless the caller is an
+  /// administrator.
+  static Contact _visibleTo(Request request, Contact contact) =>
+      _userRole(request).atLeast(AppRole.administrator) ? contact : _redact(contact);
 
   static String? _entityId(Request request) => resolveEntityId(request);
 
@@ -295,6 +355,7 @@ class ContactHandler {
         bpayBillerCode: null,
         bpayReference: null,
         address: c.address,
+        memberId: c.memberId,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
         deletedAt: c.deletedAt,

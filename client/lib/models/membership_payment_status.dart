@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
-/// Contact with membership payments whose name matches no member.
+/// Contact with membership payments that belongs to no member.
 class UnmatchedMembershipPayer {
   final String contactId;
   final String contactName;
@@ -48,10 +48,10 @@ class MembershipPaymentStatus {
   final Map<String, int> paidThroughByMemberId;
 
   /// Ids of the contacts whose membership payments are matched to each
-  /// member by name. Members with no matching payments are absent.
+  /// member. Members with no matching payments are absent.
   final Map<String, List<String>> payerContactIdsByMemberId;
 
-  /// Paying contacts that match no member, by name.
+  /// Paying contacts that belong to no member, by name.
   final List<UnmatchedMembershipPayer> unmatchedPayers;
 
   const MembershipPaymentStatus({

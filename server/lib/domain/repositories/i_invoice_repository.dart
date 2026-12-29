@@ -84,4 +84,7 @@ abstract interface class IInvoiceRepository {
   /// Permanently deletes an unpaid invoice and its line items.
   /// Throws [Exception] if the invoice is not found or is already paid.
   Future<void> delete(String id, {required String entityId});
+
+  /// Whether any invoice within [entityId] was raised against [contactId].
+  Future<bool> hasInvoicesForContact(String contactId, {required String entityId});
 }

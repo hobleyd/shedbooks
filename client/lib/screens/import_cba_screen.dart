@@ -349,7 +349,7 @@ class _ImportCbaScreenState extends State<ImportCbaScreen> {
       await Future.wait([
         cache.refreshTransactions(),
         cache.refreshInvoices(),
-        cache.ensureContactsLoaded(),
+        cache.refreshContacts(), // members add contacts too
         cache.ensureGlLoaded(),
         cache.ensureBankAccountSummariesLoaded(),
       ]);

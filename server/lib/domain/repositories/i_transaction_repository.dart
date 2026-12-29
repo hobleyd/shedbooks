@@ -122,14 +122,6 @@ abstract interface class ITransactionRepository {
   /// Returns true if any active transaction references [contactId] within [entityId].
   Future<bool> hasTransactions(String contactId, {required String entityId});
 
-  /// Reassigns all active transactions whose contact matches any of [fromContactIds]
-  /// to [toContactId] within [entityId].
-  Future<void> reassignContact(
-    List<String> fromContactIds,
-    String toContactId, {
-    required String entityId,
-  });
-
   /// Marks all transactions in [ids] as bank-matched within [entityId], recording
   /// [bankAccountId] as the account they were reconciled against (if known).
   /// When [transactionDate] is given, it replaces each transaction's existing

@@ -36,8 +36,13 @@ final class ContactValidationException extends ContactException {
   const ContactValidationException(super.message);
 }
 
-/// Thrown when attempting to delete a contact that still has active transactions.
+/// Thrown when attempting to delete a contact that still has active transactions or invoices.
 final class ContactInUseException extends ContactException {
   const ContactInUseException(String id)
-      : super('Contact $id cannot be deleted because it has transactions');
+      : super('Contact $id cannot be deleted because it has transactions or invoices');
+}
+
+/// Thrown when a change conflicts with the link between a contact and a member.
+final class ContactMemberConflictException extends ContactException {
+  const ContactMemberConflictException(super.message);
 }

@@ -127,6 +127,17 @@ Which Wood Shop / Metal Shop equipment (Asset register Sections, matched case-in
 - **API**: `GET /members` returns `equipmentTraining[]` per member; `GET /members/training-equipment` lists the tickable equipment (under `/members`, not `/assets`, so it follows the Members page permission); `PUT /members/:id/equipment-training` takes the *complete* `assetIds[]` — new ticks get `trainedOn`, existing ones keep their original date, missing ones are soft-deleted.
 - **Legacy columns**: `members.woodworking_induction` / `metalworking_induction` are no longer editable in the UI but are still carried by CardDAV, import and backup. `PUT /members/:id` is a full replace, so the Members screen must keep passing them through unchanged (`_MemberRow.toRequestJson`).
 
+## Members Are Contacts
+Every active member has their own row in `contacts`, linked by `members.contact_id` (migration 075: composite FK with `entity_id`, unique among active members). `GET /contacts` therefore returns everyone, with `memberId` set on members.
+
+- **The member owns the name.** `MemberContactSync` (`server/lib/infrastructure/repositories/member_contact_sync.dart`) runs in the same transaction as every member create, update and import, every contact merge/link, and a restore of a pre-075 backup. It links by name ("First Last", ignoring case and repeated spaces), creates missing contacts and copies renames. Any new code that writes members must run it too (`lock` first, then `run`).
+- `contact_id` stays null only when several unlinked contacts or members share the name. Merging the duplicates, or linking by hand, resolves it.
+- **Only the name is copied.** Member addresses and phone numbers are encrypted; `contacts.address` isn't.
+- A member's contact can't be renamed, made a company or deleted through `/contacts`. Deleting the member leaves an ordinary contact.
+- **Merge** (`POST /contacts/merge`): one transaction moves transactions, invoices and the member link. The survivor keeps its payment details if complete, otherwise takes the first complete set from the others. Any new table with a `contact_id` must be added to `PostgresContactRepository.merge` and to the delete check. Two members can't be merged (409).
+- **Link** (`PUT /contacts/{id}/member`, Contacts page write): used by "Link to member" in the Membership screen's payer banner. Merges into the member's own contact when there is one.
+- **Backup**: `contact_id` is included. Restore deletes `members` before `contacts`.
+
 ## Membership Fees
 The annual membership fee per calendar year lives in `membership_fees` (migration 071, `fee_cents`, one active row per entity + year). It is edited on the **Membership Fees** admin page (`/admin/membership-fees`, permission page `admin-membership-fees`, administrator-only by default). The migration seeded $60 for 2025 and 2026 and $70 for 2027 for every entity that existed when it ran.
 
@@ -146,7 +157,7 @@ The kinds of membership an entity offers live in `membership_types` (migration 0
 `GET /members/membership-payments` (Members page read) returns each member's latest fully-paid year plus `unmatchedPayers`. Computed on every request, never stored.
 
 - **Payments**: credits (Money In) coded to GL `4-2010-90` Membership or any of its child accounts (`MembershipPaymentCalculator.membershipGlLabel`).
-- **Matching**: contact name = member "First Last", ignoring case and repeated spaces. Paying contacts that match no member are listed in a banner on the Membership screen so the names can be fixed.
+- **Matching**: by the member's linked contact (see Members Are Contacts). A contact linked to nobody falls back to its name = member "First Last", ignoring case and repeated spaces. Paying contacts that match no member are listed in a banner on the Membership screen, each with a "Link to member" action.
 - **Year rule** (`MembershipPaymentCalculator`): a payment counts towards its own calendar year, or the next year if paid on or after 1 October. Part payments add up; once a year's fee is reached any excess carries forward. A payment aimed at a later year abandons an unfinished earlier year. A year with no fee set can't be paid.
 - **Display** (`client/lib/utils/membership_status.dart`): FLM always shows FLM. Otherwise the paid year wins, and the typed `membership_status` is only a fallback. A member whose status is not FLM and not a year ≥ the current year is highlighted as overdue.
 - **Status link**: the response also carries `payerContactIdsByMemberId` (the contacts matched to each member). When a member has any, and the user can read Transactions, the Status cell links to `/transactions` with a `ContactGlFilter` extra (those contacts + the Membership GL and its children). It opens on the paid-through year, or the current year when nothing is paid or the paid year is in the future.

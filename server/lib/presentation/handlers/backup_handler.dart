@@ -25,6 +25,7 @@ import 'package:shelf/shelf.dart';
 import '../request_identity.dart';
 
 import '../../infrastructure/encryption/backup_crypto.dart';
+import '../../infrastructure/repositories/member_contact_sync.dart';
 
 final _log = Logger('BackupHandler');
 
@@ -192,7 +193,8 @@ class BackupHandler {
       // nullable legacy columns (migrations 039/040) kept only for history.
       final members = await _queryRows('''
         SELECT id::text, entity_id, name, first_name, last_name, date_joined,
-               membership_status, membership_type_id::text, street_address,
+               membership_status, membership_type_id::text, contact_id::text,
+               street_address,
                po_box, email, phone,
                date_of_birth, emergency_contact, emergency_contact_name,
                emergency_contact_phone, woodworking_induction,
@@ -374,6 +376,10 @@ class BackupHandler {
         await _del(tx, 'budgets', entityId); // cascades to budget_lines
         await _del(tx, 'transactions', entityId);
         await _del(tx, 'invoices', entityId); // cascades to invoice_line_items
+        // Before contacts, which members reference (and before members and
+        // assets, which the training rows reference).
+        await _del(tx, 'member_equipment_training', entityId);
+        await _del(tx, 'members', entityId);
         await _del(tx, 'contacts', entityId);
         await _del(tx, 'general_ledger', entityId);
         await _del(tx, 'gst_rates', entityId);
@@ -390,9 +396,6 @@ class BackupHandler {
         }
         await _del(tx, 'bank_imports', entityId);
         await _del(tx, 'bank_accounts', entityId);
-        // Before members/assets — it references both.
-        await _del(tx, 'member_equipment_training', entityId);
-        await _del(tx, 'members', entityId);
         // After members, which reference it. Backups taken before migration
         // 072 have no membership_types key — keep the current types.
         if (backup.containsKey('membership_types')) {
@@ -938,7 +941,8 @@ class BackupHandler {
             Sql.named('''
               INSERT INTO members
                 (id, entity_id, name, first_name, last_name, date_joined,
-                 membership_status, membership_type_id, street_address, po_box,
+                 membership_status, membership_type_id, contact_id,
+                 street_address, po_box,
                  email, phone,
                  date_of_birth, emergency_contact, emergency_contact_name,
                  emergency_contact_phone, woodworking_induction,
@@ -949,7 +953,7 @@ class BackupHandler {
                  deleted_at)
               VALUES (
                 @id::uuid, @e, @name, @fn, @ln, @dj::date,
-                @status, @mtid::uuid, @addr, @po, @email, @phone,
+                @status, @mtid::uuid, @cid::uuid, @addr, @po, @email, @phone,
                 @dob, @ec, @ecn,
                 @ecp, @wi::date,
                 @mi::date, @gw::date, @etag, @ocid,
@@ -971,6 +975,8 @@ class BackupHandler {
               'status': r['membership_status'],
               // Absent from backups taken before migration 072.
               'mtid': r['membership_type_id'],
+              // Absent from backups taken before migration 075.
+              'cid': r['contact_id'],
               'addr': r['street_address'],
               'po': r['po_box'],
               'email': r['email'],
@@ -1004,6 +1010,11 @@ class BackupHandler {
               'da': r['deleted_at'],
             },
           );
+        }
+
+        // Backups taken before migration 075 have members without contacts.
+        if (_rows(backup, 'members').any((r) => !r.containsKey('contact_id'))) {
+          await MemberContactSync.run(tx, entityId);
         }
 
         for (final r in _rows(backup, 'assets')) {

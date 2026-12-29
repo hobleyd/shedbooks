@@ -368,6 +368,22 @@ class PostgresInvoiceRepository implements IInvoiceRepository {
     }
   }
 
+  /// Parameters: @contactId — the contact; @entityId — the authenticated entity.
+  @override
+  Future<bool> hasInvoicesForContact(String contactId, {required String entityId}) async {
+    final Result result = await _pool.execute(
+      Sql.named('''
+        SELECT EXISTS(
+          SELECT 1 FROM invoices
+          WHERE contact_id = @contactId::uuid
+            AND entity_id = @entityId
+        ) AS has_invoices
+      '''),
+      parameters: {'contactId': contactId, 'entityId': entityId},
+    );
+    return result.first.toColumnMap()['has_invoices'] as bool;
+  }
+
   // ── Mapping helpers ───────────────────────────────────────────────────────
 
   Invoice _mapInvoiceRow(Map<String, dynamic> row) {

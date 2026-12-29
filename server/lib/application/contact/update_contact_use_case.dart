@@ -70,6 +70,15 @@ class UpdateContactUseCase {
       bpayReference: bpayReference,
     );
 
+    final Contact? existing = await _repository.findById(id, entityId: entityId);
+    if (existing == null) throw ContactNotFoundException(id);
+    if (existing.memberId != null &&
+        (name.trim() != existing.name || contactType != existing.contactType)) {
+      throw const ContactValidationException(
+        "A member's name is changed on the Membership screen, and a member is always a person",
+      );
+    }
+
     return _repository.update(
       id: id,
       entityId: entityId,

@@ -42,6 +42,7 @@ import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
 import '../utils/membership_status.dart';
+import '../widgets/link_payer_dialog.dart';
 import '../widgets/member_contacts_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
@@ -643,6 +644,51 @@ class _MembershipScreenState extends State<MembershipScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Error deleting: $e')));
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Asks which member [payer] is and links the two, so the payments count
+  /// towards that member.
+  Future<void> _linkPayer(UnmatchedMembershipPayer payer) async {
+    void showMessage(String message) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    // Linking reloads the roster, which would drop unsaved edits.
+    if (_pendingNewRow != null || _rows.any((r) => r.isDirty)) {
+      showMessage('Save or cancel your changes first');
+      return;
+    }
+    final List<({String id, String name})> members = [
+      for (final _MemberRow r in _rows)
+        if (r.id != null)
+          (id: r.id!, name: '${r.firstNameCtrl.text} ${r.lastNameCtrl.text}'.trim()),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final String? memberId = await showDialog<String>(
+      context: context,
+      builder: (_) => LinkPayerDialog(contactName: payer.contactName, members: members),
+    );
+    if (memberId == null || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      final res = await context
+          .read<ApiClient>()
+          .put('/contacts/${payer.contactId}/member', jsonEncode({'memberId': memberId}));
+      if (res.statusCode == 200) {
+        await _load();
+      } else {
+        String message = 'Linking failed (${res.statusCode})';
+        try {
+          message = (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String? ?? message;
+        } catch (_) {}
+        showMessage(message);
+      }
+    } catch (e) {
+      showMessage('Linking failed: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1317,7 +1363,12 @@ class _MembershipScreenState extends State<MembershipScreen> {
                     'Status shows the typed values only.',
               ),
             if (_payments.unmatchedPayers.isNotEmpty)
-              _UnmatchedPayersBanner(payers: _payments.unmatchedPayers),
+              _UnmatchedPayersBanner(
+                payers: _payments.unmatchedPayers,
+                onLink: permissions.canWritePage(PermissionPage.adminContacts) && !_saving
+                    ? _linkPayer
+                    : null,
+              ),
             Expanded(
               child: _saving
                   ? const Center(child: CircularProgressIndicator())
@@ -1370,13 +1421,16 @@ class _PaymentsNotice extends StatelessWidget {
   }
 }
 
-/// Lists contacts with Membership (4-2010-90) payments whose name matches
-/// no member, so the contact or member can be renamed to line them up.
+/// Lists contacts with Membership (4-2010-90) payments that belong to no
+/// member, so each can be linked to the member it really is.
 /// Collapsible so a long list doesn't push the roster off screen.
 class _UnmatchedPayersBanner extends StatelessWidget {
   final List<UnmatchedMembershipPayer> payers;
 
-  const _UnmatchedPayersBanner({required this.payers});
+  /// Starts linking a payer to a member; null when the user may not.
+  final void Function(UnmatchedMembershipPayer payer)? onLink;
+
+  const _UnmatchedPayersBanner({required this.payers, required this.onLink});
 
   @override
   Widget build(BuildContext context) {
@@ -1405,21 +1459,38 @@ class _UnmatchedPayersBanner extends StatelessWidget {
                 ?.copyWith(color: cs.onErrorContainer),
           ),
           subtitle: Text(
-            'Their payments count towards nobody\'s status. Rename the contact '
-            '(Admin → Contacts) or the member so the names match exactly '
-            '(first name then last name).',
+            'Their payments count towards nobody\'s status. If one is a member '
+            'under another name, link them.',
             style: body,
           ),
           children: [
             for (final UnmatchedMembershipPayer p in payers)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text(
-                  '${p.contactName} — ${p.paymentCount} '
-                  '${p.paymentCount == 1 ? 'payment' : 'payments'}, '
-                  '${Formatters.formatCents(p.totalCents)}, '
-                  'last ${Formatters.formatDateShort(p.lastPaymentDate)}',
-                  style: body,
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${p.contactName} — ${p.paymentCount} '
+                        '${p.paymentCount == 1 ? 'payment' : 'payments'}, '
+                        '${Formatters.formatCents(p.totalCents)}, '
+                        'last ${Formatters.formatDateShort(p.lastPaymentDate)}',
+                        style: body,
+                      ),
+                    ),
+                    if (onLink != null) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: cs.onErrorContainer,
+                          visualDensity: VisualDensity.compact,
+                          textStyle: const TextStyle(decoration: TextDecoration.underline),
+                        ),
+                        onPressed: () => onLink!(p),
+                        child: const Text('Link to member'),
+                      ),
+                    ],
+                  ],
                 ),
               ),
           ],

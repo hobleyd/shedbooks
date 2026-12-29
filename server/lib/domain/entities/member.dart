@@ -29,6 +29,10 @@ class Member {
   /// Organisation (entity) identifier.
   final String entityId;
 
+  /// The member's own row in contacts, or null while the match is ambiguous
+  /// (see migration 075).
+  final String? contactId;
+
   /// Given name(s).
   final String firstName;
 
@@ -125,6 +129,7 @@ class Member {
   const Member({
     required this.id,
     required this.entityId,
+    this.contactId,
     required this.firstName,
     required this.lastName,
     this.dateJoined,

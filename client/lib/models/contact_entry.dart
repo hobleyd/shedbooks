@@ -48,6 +48,10 @@ class ContactEntry {
   /// Multi-line postal/billing address, used on invoices raised against this contact.
   final String? address;
 
+  /// The member this contact belongs to, or null when it isn't a member. A
+  /// member's name is changed on the Membership screen, not here.
+  final String? memberId;
+
   const ContactEntry({
     required this.id,
     required this.name,
@@ -60,7 +64,17 @@ class ContactEntry {
     this.bpayBillerCode,
     this.bpayReference,
     this.address,
+    this.memberId,
   });
+
+  /// Whether this contact belongs to a member.
+  bool get isMember => memberId != null;
+
+  /// Whether the details needed to pay this contact are complete, as far as
+  /// this user can see — the server only sends them to administrators.
+  bool get hasPaymentDetails => isBpay
+      ? (bpayBillerCode ?? '').isNotEmpty
+      : (bsb ?? '').isNotEmpty && (accountNumber ?? '').isNotEmpty;
 
   factory ContactEntry.fromJson(Map<String, dynamic> json) {
     return ContactEntry(
@@ -75,6 +89,7 @@ class ContactEntry {
       bpayBillerCode: json['bpayBillerCode'] as String?,
       bpayReference: json['bpayReference'] as String?,
       address: json['address'] as String?,
+      memberId: json['memberId'] as String?,
     );
   }
 }

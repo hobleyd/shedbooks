@@ -24,6 +24,8 @@ import 'member_equipment_training_response.dart';
 /// JSON response shape for a member.
 class MemberResponse {
   final String id;
+  /// The member's own contact, or null while the match is ambiguous.
+  final String? contactId;
   final String firstName;
   final String lastName;
   final String? dateJoined;
@@ -55,6 +57,7 @@ class MemberResponse {
 
   const MemberResponse({
     required this.id,
+    this.contactId,
     required this.firstName,
     required this.lastName,
     this.dateJoined,
@@ -88,6 +91,7 @@ class MemberResponse {
   }) {
     return MemberResponse(
       id: entity.id,
+      contactId: entity.contactId,
       firstName: entity.firstName,
       lastName: entity.lastName,
       dateJoined: entity.dateJoined?.toIso8601String().substring(0, 10),
@@ -122,6 +126,7 @@ class MemberResponse {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'contactId': contactId,
         'firstName': firstName,
         'lastName': lastName,
         'dateJoined': dateJoined,

@@ -60,4 +60,30 @@ abstract interface class IContactRepository {
   /// Soft-deletes the contact with [id] within [entityId].
   /// Throws [ContactNotFoundException] if [id] does not exist within [entityId].
   Future<void> delete(String id, {required String entityId});
+
+  /// Merges the contacts in [mergeIds] into [kept], atomically: moves their
+  /// active transactions, invoices and member link to it, saves [kept]'s
+  /// payment details and address as given, and soft-deletes them. Returns the
+  /// surviving contact as saved.
+  ///
+  /// Throws [ContactNotFoundException] if any of the contacts is not active
+  /// within [entityId].
+  Future<Contact> merge({
+    required String entityId,
+    required Contact kept,
+    required List<String> mergeIds,
+  });
+
+  /// Makes [contactId] the contact of the member [memberId], who must not
+  /// have one yet, and gives it the member's name. The contact must be a
+  /// person that no other member is linked to. Returns the contact.
+  ///
+  /// Throws [ContactNotFoundException] if the contact is not active within
+  /// [entityId], and [ContactMemberConflictException] if the member already
+  /// has a contact.
+  Future<Contact> linkToMember({
+    required String entityId,
+    required String contactId,
+    required String memberId,
+  });
 }

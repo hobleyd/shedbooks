@@ -58,6 +58,7 @@ import '../application/audit/list_audit_entries_use_case.dart';
 import '../application/contact/create_contact_use_case.dart';
 import '../application/contact/delete_contact_use_case.dart';
 import '../application/contact/get_contact_use_case.dart';
+import '../application/contact/link_contact_to_member_use_case.dart';
 import '../application/contact/list_contacts_use_case.dart';
 import '../application/contact/lookup_abn_use_case.dart';
 import '../application/contact/merge_contacts_use_case.dart';
@@ -240,14 +241,19 @@ Handler buildRouter({
   );
 
   final contactRepository = PostgresContactRepository(pool, fieldEncryptor);
+  final memberRepository = PostgresMemberRepository(pool, fieldEncryptor);
+  final invoiceRepository = PostgresInvoiceRepository(pool);
   final contactTransactionRepository = PostgresTransactionRepository(pool);
   final contactHandler = ContactHandler(
     create: CreateContactUseCase(contactRepository),
     get: GetContactUseCase(contactRepository),
     list: ListContactsUseCase(contactRepository),
     update: UpdateContactUseCase(contactRepository),
-    delete: DeleteContactUseCase(contactRepository, contactTransactionRepository),
-    merge: MergeContactsUseCase(contactRepository, contactTransactionRepository),
+    delete: DeleteContactUseCase(
+        contactRepository, contactTransactionRepository, invoiceRepository),
+    merge: MergeContactsUseCase(contactRepository),
+    linkToMember: LinkContactToMemberUseCase(
+        contactRepository, memberRepository, MergeContactsUseCase(contactRepository)),
   );
   final abnLookupHandler = AbnLookupHandler(
     lookup: LookupAbnUseCase(AbnLookupService(authGuid: abrGuid)),
@@ -345,7 +351,6 @@ Handler buildRouter({
     getEffective: GetEffectivePermissionsUseCase(rolePermissionRepository),
   );
 
-  final invoiceRepository = PostgresInvoiceRepository(pool);
   final invoiceHandler = InvoiceHandler(
     nextNumber: GetNextInvoiceNumberUseCase(
       entityDetailsRepository,
@@ -406,7 +411,6 @@ Handler buildRouter({
     save: SaveBankImportsUseCase(PostgresBankImportRepository(pool)),
   );
 
-  final memberRepository = PostgresMemberRepository(pool, fieldEncryptor);
 
   final o365SettingsRepository =
       PostgresO365SyncSettingsRepository(pool, fieldEncryptor);
@@ -762,6 +766,7 @@ Router _contactRouter(ContactHandler h, IRolePermissionRepository permissions) {
     ..post('/merge', _page(permissions, page, PermissionAccess.write, h.handleMerge))
     ..get('/<id>', _pageId(permissions, page, PermissionAccess.read, h.handleGet))
     ..put('/<id>', _pageId(permissions, page, PermissionAccess.write, h.handleUpdate))
+    ..put('/<id>/member', _pageId(permissions, page, PermissionAccess.write, h.handleLinkToMember))
     ..delete('/<id>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
 }
 

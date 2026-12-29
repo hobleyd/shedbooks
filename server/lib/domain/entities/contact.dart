@@ -59,6 +59,10 @@ class Contact {
   /// Multi-line postal/billing address, used on invoices raised against this contact.
   final String? address;
 
+  /// The active member this contact belongs to, or null when the contact is
+  /// not a member. The member owns the contact's name.
+  final String? memberId;
+
   /// Timestamp when the record was created.
   final DateTime createdAt;
 
@@ -80,10 +84,19 @@ class Contact {
     this.bpayBillerCode,
     this.bpayReference,
     this.address,
+    this.memberId,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
   });
 
   bool get isDeleted => deletedAt != null;
+
+  /// Whether the contact has everything needed to be paid: a BSB and account
+  /// number, or a BPAY biller code when [isBpay].
+  bool get hasPaymentDetails => isBpay
+      ? _isFilled(bpayBillerCode)
+      : _isFilled(bsb) && _isFilled(accountNumber);
+
+  static bool _isFilled(String? value) => value != null && value.trim().isNotEmpty;
 }

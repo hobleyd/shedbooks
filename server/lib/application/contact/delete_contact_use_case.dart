@@ -17,21 +17,30 @@
 
 import '../../domain/exceptions/contact_exception.dart';
 import '../../domain/repositories/i_contact_repository.dart';
+import '../../domain/repositories/i_invoice_repository.dart';
 import '../../domain/repositories/i_transaction_repository.dart';
 
 /// Soft-deletes a contact.
 ///
-/// Throws [ContactInUseException] if any active transaction references the contact.
+/// Throws [ContactInUseException] if any active transaction or invoice references
+/// the contact, and [ContactMemberConflictException] if it belongs to a member.
 class DeleteContactUseCase {
   final IContactRepository _repository;
   final ITransactionRepository _transactions;
+  final IInvoiceRepository _invoices;
 
-  const DeleteContactUseCase(this._repository, this._transactions);
+  const DeleteContactUseCase(this._repository, this._transactions, this._invoices);
 
   Future<void> execute(String id, {required String entityId}) async {
     final existing = await _repository.findById(id, entityId: entityId);
     if (existing == null) throw ContactNotFoundException(id);
-    if (await _transactions.hasTransactions(id, entityId: entityId)) {
+    if (existing.memberId != null) {
+      throw const ContactMemberConflictException(
+        "A member's contact can't be deleted. Delete the member first.",
+      );
+    }
+    if (await _transactions.hasTransactions(id, entityId: entityId) ||
+        await _invoices.hasInvoicesForContact(id, entityId: entityId)) {
       throw ContactInUseException(id);
     }
     await _repository.delete(id, entityId: entityId);

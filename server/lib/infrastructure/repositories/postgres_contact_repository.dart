@@ -22,6 +22,7 @@ import '../../domain/entities/contact.dart';
 import '../../domain/exceptions/contact_exception.dart';
 import '../../domain/repositories/i_contact_repository.dart';
 import '../encryption/field_encryptor.dart';
+import 'member_contact_sync.dart';
 
 /// PostgreSQL implementation of [IContactRepository].
 class PostgresContactRepository implements IContactRepository {
@@ -32,6 +33,15 @@ class PostgresContactRepository implements IContactRepository {
   PostgresContactRepository(this._pool, FieldEncryptor encryptor, [Uuid? uuid])
       : _enc = encryptor,
         _uuid = uuid ?? const Uuid();
+
+  static const String _columns = '''
+    id, name, contact_type::text, gst_registered, abn, bsb, account_number,
+    is_bpay, bpay_biller_code, bpay_reference, address, created_at, updated_at, deleted_at,
+    (SELECT m.id::text FROM members m
+     WHERE m.contact_id = contacts.id
+       AND m.entity_id = contacts.entity_id
+       AND m.deleted_at IS NULL) AS member_id
+  ''';
 
   @override
   Future<Contact> create({
@@ -54,8 +64,7 @@ class PostgresContactRepository implements IContactRepository {
                                is_bpay, bpay_biller_code, bpay_reference, address)
         VALUES (@id::uuid, @entityId, @name, @contactType::contact_type, @gstRegistered, @abn, @bsb, @accountNumber,
                 @isBpay, @bpayBillerCode, @bpayReference, @address)
-        RETURNING id, name, contact_type::text, gst_registered, abn, bsb, account_number,
-                  is_bpay, bpay_biller_code, bpay_reference, address, created_at, updated_at, deleted_at
+        RETURNING $_columns
       '''),
       parameters: {
         'id': id,
@@ -79,8 +88,7 @@ class PostgresContactRepository implements IContactRepository {
   Future<Contact?> findById(String id, {required String entityId}) async {
     final result = await _pool.execute(
       Sql.named('''
-        SELECT id, name, contact_type::text, gst_registered, abn, bsb, account_number,
-               is_bpay, bpay_biller_code, bpay_reference, address, created_at, updated_at, deleted_at
+        SELECT $_columns
         FROM contacts
         WHERE id = @id::uuid
           AND entity_id = @entityId
@@ -97,8 +105,7 @@ class PostgresContactRepository implements IContactRepository {
   Future<List<Contact>> findAll({required String entityId}) async {
     final result = await _pool.execute(
       Sql.named('''
-        SELECT id, name, contact_type::text, gst_registered, abn, bsb, account_number,
-               is_bpay, bpay_biller_code, bpay_reference, address, created_at, updated_at, deleted_at
+        SELECT $_columns
         FROM contacts
         WHERE entity_id = @entityId
           AND deleted_at IS NULL
@@ -142,8 +149,7 @@ class PostgresContactRepository implements IContactRepository {
         WHERE id = @id::uuid
           AND entity_id = @entityId
           AND deleted_at IS NULL
-        RETURNING id, name, contact_type::text, gst_registered, abn, bsb, account_number,
-                  is_bpay, bpay_biller_code, bpay_reference, address, created_at, updated_at, deleted_at
+        RETURNING $_columns
       '''),
       parameters: {
         'id': id,
@@ -182,6 +188,148 @@ class PostgresContactRepository implements IContactRepository {
     if (result.affectedRows == 0) throw ContactNotFoundException(id);
   }
 
+  /// Parameters: @entityId — the authenticated entity; @keepId — the surviving
+  /// contact; @mergeIds — comma-separated ids merged into it; the rest are the
+  /// surviving contact's payment details (encrypted) and address.
+  @override
+  Future<Contact> merge({
+    required String entityId,
+    required Contact kept,
+    required List<String> mergeIds,
+  }) {
+    final Map<String, dynamic> ids = {
+      'entityId': entityId,
+      'keepId': kept.id,
+      'mergeIds': mergeIds.join(','),
+    };
+    return _pool.runTx((TxSession tx) async {
+      await MemberContactSync.lock(tx, entityId);
+
+      final Result deleted = await tx.execute(
+        Sql.named('''
+          UPDATE contacts
+          SET deleted_at = NOW(),
+              updated_at = NOW()
+          WHERE id = ANY(string_to_array(@mergeIds, ',')::uuid[])
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+        '''),
+        parameters: {'entityId': entityId, 'mergeIds': ids['mergeIds']},
+      );
+      if (deleted.affectedRows != mergeIds.length) {
+        throw ContactNotFoundException(mergeIds.join(', '));
+      }
+
+      final Result saved = await tx.execute(
+        Sql.named('''
+          UPDATE contacts
+          SET bsb              = @bsb,
+              account_number   = @accountNumber,
+              is_bpay          = @isBpay,
+              bpay_biller_code = @bpayBillerCode,
+              bpay_reference   = @bpayReference,
+              address          = @address,
+              updated_at       = NOW()
+          WHERE id = @keepId::uuid
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+        '''),
+        parameters: {
+          'keepId': kept.id,
+          'entityId': entityId,
+          'bsb': _encrypt(kept.bsb),
+          'accountNumber': _encrypt(kept.accountNumber),
+          'isBpay': kept.isBpay,
+          'bpayBillerCode': _encrypt(kept.bpayBillerCode),
+          'bpayReference': _encrypt(kept.bpayReference),
+          'address': kept.address,
+        },
+      );
+      if (saved.affectedRows == 0) throw ContactNotFoundException(kept.id);
+
+      await tx.execute(
+        Sql.named('''
+          UPDATE transactions
+          SET contact_id = @keepId::uuid,
+              updated_at = NOW()
+          WHERE contact_id = ANY(string_to_array(@mergeIds, ',')::uuid[])
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+        '''),
+        parameters: ids,
+      );
+      await tx.execute(
+        Sql.named('''
+          UPDATE invoices
+          SET contact_id = @keepId::uuid,
+              updated_at = NOW()
+          WHERE contact_id = ANY(string_to_array(@mergeIds, ',')::uuid[])
+            AND entity_id = @entityId
+        '''),
+        parameters: ids,
+      );
+      await tx.execute(
+        Sql.named('''
+          UPDATE members
+          SET contact_id = @keepId::uuid
+          WHERE contact_id = ANY(string_to_array(@mergeIds, ',')::uuid[])
+            AND entity_id = @entityId
+        '''),
+        parameters: ids,
+      );
+      // Also links a member left unlinked only by the duplicate just merged.
+      await MemberContactSync.run(tx, entityId);
+
+      return _readBack(tx, kept.id, entityId);
+    });
+  }
+
+  /// Parameters: @contactId, @memberId — the pair to link; @entityId — the
+  /// authenticated entity.
+  @override
+  Future<Contact> linkToMember({
+    required String entityId,
+    required String contactId,
+    required String memberId,
+  }) {
+    return _pool.runTx((TxSession tx) async {
+      await MemberContactSync.lock(tx, entityId);
+      final Result linked = await tx.execute(
+        Sql.named('''
+          UPDATE members
+          SET contact_id = @contactId::uuid
+          WHERE id = @memberId::uuid
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+            AND contact_id IS NULL
+        '''),
+        parameters: {'contactId': contactId, 'memberId': memberId, 'entityId': entityId},
+      );
+      if (linked.affectedRows == 0) {
+        throw const ContactMemberConflictException('That member already has a contact');
+      }
+      await MemberContactSync.run(tx, entityId);
+      return _readBack(tx, contactId, entityId);
+    });
+  }
+
+  Future<Contact> _readBack(TxSession tx, String id, String entityId) async {
+    final Result result = await tx.execute(
+      Sql.named('''
+        SELECT $_columns
+        FROM contacts
+        WHERE id = @id::uuid
+          AND entity_id = @entityId
+          AND deleted_at IS NULL
+      '''),
+      parameters: {'id': id, 'entityId': entityId},
+    );
+    if (result.isEmpty) throw ContactNotFoundException(id);
+    return _mapRow(result.first.toColumnMap());
+  }
+
+  String? _encrypt(String? value) => value != null ? _enc.encrypt(value) : null;
+
   Contact _mapRow(Map<String, dynamic> row) {
     return Contact(
       id: row['id'].toString(),
@@ -201,6 +349,7 @@ class PostgresContactRepository implements IContactRepository {
           ? _enc.decrypt(row['bpay_reference'] as String)
           : null,
       address: row['address'] as String?,
+      memberId: row['member_id'] as String?,
       createdAt: row['created_at'] as DateTime,
       updatedAt: row['updated_at'] as DateTime,
       deletedAt: row['deleted_at'] as DateTime?,
