@@ -32,6 +32,7 @@ import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
 import '../utils/read_only_field.dart';
 import '../widgets/general_ledger_pdf_report.dart';
+import '../widgets/move_gl_account_dialog.dart';
 
 /// A row in the editable general ledger table.
 class _GlRow {
@@ -50,6 +51,7 @@ class _GlRow {
   final String _origDescription;
   final bool _origGstApplicable;
   final GlDirection _origDirection;
+  final String? _origParentId;
 
   _GlRow.fromEntry(GeneralLedgerEntry e)
       : id = e.id,
@@ -63,7 +65,8 @@ class _GlRow {
         _origLabel = e.label,
         _origDescription = e.description,
         _origGstApplicable = e.gstApplicable,
-        _origDirection = e.direction;
+        _origDirection = e.direction,
+        _origParentId = e.parentId;
 
   _GlRow.blank({required this.direction, this.parentId})
       : id = null,
@@ -75,14 +78,16 @@ class _GlRow {
         _origLabel = '',
         _origDescription = '',
         _origGstApplicable = false,
-        _origDirection = direction;
+        _origDirection = direction,
+        _origParentId = parentId;
 
   bool get isModified =>
       !isNew &&
       (labelController.text != _origLabel ||
           descriptionController.text != _origDescription ||
           gstApplicable != _origGstApplicable ||
-          direction != _origDirection);
+          direction != _origDirection ||
+          parentId != _origParentId);
 
   void dispose() {
     labelController.dispose();
@@ -109,9 +114,13 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
   String? _loadError;
   bool _isDirty = false;
 
+  /// Kept because `context` can't be used to look it up in [dispose].
+  late final NavigationGuard _navigationGuard;
+
   @override
   void initState() {
     super.initState();
+    _navigationGuard = context.read<NavigationGuard>();
     _load();
   }
 
@@ -120,7 +129,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     for (final row in _rows) {
       row.dispose();
     }
-    context.read<NavigationGuard>().setDirty(false);
+    _navigationGuard.setDirty(false);
     super.dispose();
   }
 
@@ -165,6 +174,32 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => newRow.labelFocusNode.requestFocus(),
     );
+  }
+
+  /// Lets the user put [row] under another account and relabel it. Like
+  /// every other edit here, nothing is sent until Save.
+  Future<void> _moveRow(_GlRow row) async {
+    GeneralLedgerEntry entryOf(_GlRow r) => GeneralLedgerEntry(
+          id: r.id!,
+          label: r.labelController.text,
+          description: r.descriptionController.text,
+          gstApplicable: r.gstApplicable,
+          direction: r.direction,
+          parentId: r.parentId,
+        );
+    final GlAccountMove? move = await showDialog<GlAccountMove>(
+      context: context,
+      builder: (_) => MoveGlAccountDialog(
+        account: entryOf(row),
+        accounts: _rows.where((r) => r.id != null).map(entryOf).toList(),
+      ),
+    );
+    if (move == null || !mounted) return;
+    setState(() {
+      row.parentId = move.parentId;
+      row.labelController.text = move.label;
+    });
+    if (row.isModified) _markDirty();
   }
 
   void _deleteRow(_GlRow row) {
@@ -226,7 +261,13 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
         } else if (row.isModified) {
           final res = await client.put('/general-ledger/${row.id}', body);
           if (res.statusCode != 200) {
-            throw Exception('Update failed (${res.statusCode})');
+            String reason = '${res.statusCode}';
+            try {
+              reason = (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String;
+            } catch (_) {
+              // Not a JSON error body, so the status code has to do.
+            }
+            throw Exception('Update failed ($reason)');
           }
         }
       }
@@ -463,7 +504,7 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
             width: 80,
             child: Center(child: Text('GST', style: labelStyle)),
           ),
-          const SizedBox(width: 96),
+          const SizedBox(width: 144),
         ],
       ),
     );
@@ -534,6 +575,15 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
                   ? null
                   : () => _addRow(direction, parentId: row.id),
               tooltip: 'Add child account',
+            ),
+          ),
+          SizedBox(
+            width: 48,
+            child: IconButton(
+              icon: const Icon(Icons.drive_file_move_outlined),
+              onPressed:
+                  (_saving || !canEdit || row.id == null) ? null : () => _moveRow(row),
+              tooltip: 'Move under another account',
             ),
           ),
           SizedBox(

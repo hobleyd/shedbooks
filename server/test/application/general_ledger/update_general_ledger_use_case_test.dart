@@ -129,6 +129,65 @@ void main() {
       );
     });
 
+    group('moving under another account', () {
+      GeneralLedger account(String id,
+              {String? parentId, GlDirection direction = GlDirection.moneyOut}) =>
+          GeneralLedger(
+            id: id,
+            label: id,
+            description: id,
+            gstApplicable: true,
+            direction: direction,
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+            parentId: parentId,
+          );
+
+      Future<GeneralLedger> move(String? parentId) {
+        when(() => repository.findAll(entityId: tEntityId)).thenAnswer((_) async => [
+              account(tId, parentId: 'income'),
+              account('child', parentId: tId),
+              account('grandchild', parentId: 'child'),
+              account('other'),
+              account('income', direction: GlDirection.moneyIn),
+              account('income2', direction: GlDirection.moneyIn),
+            ]);
+        when(() => repository.update(
+              id: tId,
+              entityId: tEntityId,
+              label: 'L',
+              description: 'D',
+              gstApplicable: true,
+              direction: GlDirection.moneyOut,
+              parentId: any(named: 'parentId'),
+            )).thenAnswer((_) async => tUpdated);
+        return sut.execute(
+          id: tId,
+          entityId: tEntityId,
+          label: 'L',
+          description: 'D',
+          gstApplicable: true,
+          direction: GlDirection.moneyOut,
+          parentId: parentId,
+        );
+      }
+
+      test('accepts another account, top level, or the parent it already has', () async {
+        for (final String? parentId in ['other', null, 'income']) {
+          expect(await move(parentId), tUpdated);
+        }
+      });
+
+      test('rejects itself, its sub-accounts, unknown and other-direction parents',
+          () async {
+        for (final String parentId in [tId, 'child', 'grandchild', 'missing', 'income2']) {
+          await expectLater(
+              move(parentId), throwsA(isA<GeneralLedgerValidationException>()),
+              reason: parentId);
+        }
+      });
+    });
+
     test('throws GeneralLedgerNotFoundException propagated from repository',
         () async {
       // Arrange

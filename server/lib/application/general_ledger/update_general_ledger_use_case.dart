@@ -25,6 +25,8 @@ class UpdateGeneralLedgerUseCase {
 
   const UpdateGeneralLedgerUseCase(this._repository);
 
+  /// Updates account [id]. A changed [parentId] must be an active account of
+  /// the same entity and direction, and not [id] itself or beneath it.
   Future<GeneralLedger> execute({
     required String id,
     required String entityId,
@@ -41,6 +43,10 @@ class UpdateGeneralLedgerUseCase {
       throw const GeneralLedgerValidationException('Description must not be empty');
     }
 
+    if (parentId != null) {
+      await _validateParent(id, entityId, direction, parentId);
+    }
+
     return _repository.update(
       id: id,
       entityId: entityId,
@@ -50,5 +56,30 @@ class UpdateGeneralLedgerUseCase {
       direction: direction,
       parentId: parentId,
     );
+  }
+
+  Future<void> _validateParent(
+      String id, String entityId, GlDirection direction, String parentId) async {
+    final Map<String, GeneralLedger> byId = {
+      for (final GeneralLedger g in await _repository.findAll(entityId: entityId)) g.id: g,
+    };
+    // An unchanged parent is left alone, so old data never blocks other edits.
+    if (byId[id]?.parentId == parentId) return;
+
+    final GeneralLedger? parent = byId[parentId];
+    if (parent == null) {
+      throw const GeneralLedgerValidationException('Parent account not found');
+    }
+    if (parent.direction != direction) {
+      throw const GeneralLedgerValidationException(
+          'An account and its parent must both be Money In or both be Money Out');
+    }
+    final Set<String> seen = {};
+    for (GeneralLedger? a = parent; a != null && seen.add(a.id); a = byId[a.parentId]) {
+      if (a.id == id) {
+        throw const GeneralLedgerValidationException(
+            'An account cannot be moved under itself or one of its sub-accounts');
+      }
+    }
   }
 }

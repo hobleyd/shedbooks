@@ -200,6 +200,7 @@ class GeneralLedgerHandler {
         'description': e.description,
         'gstApplicable': e.gstApplicable,
         'direction': e.direction.name,
+        'parentId': e.parentId,
       };
 
   static Response _orgRequired() => Response.unauthorized(
