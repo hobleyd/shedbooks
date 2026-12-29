@@ -19,6 +19,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import '../widgets/pinned_footer_table.dart';
 
@@ -28,7 +29,9 @@ import '../services/api_client.dart';
 import '../services/navigation_guard.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
+import '../utils/formatters.dart';
 import '../utils/read_only_field.dart';
+import '../widgets/general_ledger_pdf_report.dart';
 
 /// A row in the editable general ledger table.
 class _GlRow {
@@ -244,6 +247,19 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
     );
   }
 
+  /// Opens the browser print dialog with every saved account, Money In and
+  /// Money Out together. Unsaved edits are not included.
+  Future<void> _generatePdf() async {
+    final ReferenceDataCache cache = context.read<ReferenceDataCache>();
+    await cache.refreshEntityDetails();
+    final doc = GeneralLedgerPdfReport.build(
+      accounts: cache.glEntries,
+      entityName: cache.entityDetails?.name ?? '',
+      asOf: Formatters.formatDateShort(DateTime.now()),
+    );
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+  }
+
   Future<bool> _confirmLeave() async {
     final result = await showDialog<bool>(
       context: context,
@@ -334,7 +350,17 @@ class _GeneralLedgerScreenState extends State<GeneralLedgerScreen> {
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const Spacer(),
+        if (!_loading && _loadError == null)
+          Tooltip(
+            message: _isDirty ? 'Prints the saved accounts, not unsaved changes' : '',
+            child: OutlinedButton.icon(
+              onPressed: _saving ? null : _generatePdf,
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+              label: const Text('PDF'),
+            ),
+          ),
         if (_isDirty && !_loading && canEdit) ...[
+          const SizedBox(width: 8),
           OutlinedButton(
             onPressed: _saving ? null : _discard,
             child: const Text('Discard'),
