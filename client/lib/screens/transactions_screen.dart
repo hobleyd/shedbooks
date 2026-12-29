@@ -1582,7 +1582,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   /// The add button, or the inline add form while adding; null in contact /
-  /// GL search mode, where new transactions can't be added.
+  /// GL search mode, where new transactions can't be added. A locked month
+  /// shows a note instead of the button. A form already open stays open when
+  /// the user moves to a locked month, so nothing typed is lost — saving into
+  /// a locked month is refused anyway (see [_save]).
   Widget? _buildAddSection(bool isMoneyOut) {
     if (_isYearMode) return null;
     final bool canEdit =
@@ -1606,6 +1609,23 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           if (isMoneyOut) _addingMoneyOut = false;
           else _addingMoneyIn = false;
         }),
+      );
+    }
+
+    if (_isDateLocked(_viewMonth)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outlined, size: 16, color: Colors.orange.shade700),
+            const SizedBox(width: 8),
+            Text(
+              '${_monthNames[_viewMonth.month]} ${_viewMonth.year} is locked, '
+              'so transactions can\'t be added.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       );
     }
 
