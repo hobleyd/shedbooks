@@ -463,33 +463,13 @@ class _MonthlyReportScreenState extends State<MonthlyReportScreen> {
     ));
 
     // Append P&L on a separate page
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(30),
-      header: (ctx) {
-        if (ctx.pageNumber == 1) return pw.SizedBox(height: 0); 
-        return pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              '${entity?.name ?? ''}  -  Profit & Loss  -  $reportMonthName $reportYear (continued)',
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
-            ),
-            pw.Divider(color: PdfColors.grey400),
-            pw.SizedBox(height: 4),
-          ],
-        );
-      },
-      footer: (ctx) => PdfReportComponents.pageFooter(ctx, generated),
-      build: (ctx) => [
-        PdfReportComponents.entityHeader(entity),
-        ...PnlPdfReport.build(
-          data: pnlData,
-          periodEndedLabel: 'For the month ended $reportMonthName $reportYear',
-          formatCents: Formatters.formatCents,
-        ),
-      ],
-    ));
+    PnlPdfReport.addTo(
+      doc,
+      data: pnlData,
+      entity: entity,
+      periodEndedLabel: 'For the month ended $reportMonthName $reportYear',
+      generated: generated,
+    );
 
     progress.value = 'Adding budget vs actual…';
     // Append Budget vs Actual

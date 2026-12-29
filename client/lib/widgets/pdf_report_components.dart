@@ -21,6 +21,16 @@ import '../models/entity_details.dart';
 import '../utils/formatters.dart';
 
 class PdfReportComponents {
+  /// Swaps characters the built-in PDF fonts can't draw for ones they can.
+  static String printable(String s) => s
+      .replaceAll(RegExp('[\u2018\u2019]'), "'")
+      .replaceAll(RegExp('[\u201C\u201D]'), '"')
+      .replaceAll(RegExp('[\u2010-\u2015]'), '-')
+      .replaceAll('\u2026', '...')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll(RegExp('[^\u0020-\u007E\u00A1-\u00FF]'), '?')
+      .trim();
+
   static pw.Widget entityHeader(EntityDetails? entity) {
     if (entity == null) return pw.SizedBox();
     return pw.Column(

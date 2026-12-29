@@ -16,7 +16,6 @@
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
 import 'package:flutter/material.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
@@ -27,7 +26,6 @@ import '../models/pnl_data.dart';
 import '../models/transaction_entry.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
-import '../widgets/pdf_report_components.dart';
 import '../widgets/pnl_pdf_report.dart';
 import '../widgets/pnl_report_widget.dart';
 
@@ -234,39 +232,17 @@ class _PlReportScreenState extends State<PlReportScreen> {
       glMap: _glMap,
       filter: _transactionFilter,
     );
-    final entity = _entityDetails;
-    final generated = Formatters.formatDateShort(DateTime.now());
 
     final doc = pw.Document(title: 'Profit & Loss - $_periodShortLabel');
 
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 50, vertical: 50),
-      header: (ctx) {
-        if (ctx.pageNumber == 1) return pw.SizedBox(height: 0);
-        return pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              "${entity?.name ?? ""} - Profit and Loss - $_periodShortLabel (continued)",
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
-            ),
-            pw.Divider(color: PdfColors.grey400),
-            pw.SizedBox(height: 4),
-          ],
-        );
-      },
-      footer: (ctx) => PdfReportComponents.pageFooter(ctx, generated),
-      build: (ctx) => [
-        PdfReportComponents.entityHeader(entity),
-        ...PnlPdfReport.build(
-          data: data,
-          periodEndedLabel: _periodEndedLabel,
-          formatCents: Formatters.formatCents,
-          selectedGlIds: _selectedGlIds,
-        ),
-      ],
-    ));
+    PnlPdfReport.addTo(
+      doc,
+      data: data,
+      entity: _entityDetails,
+      periodEndedLabel: _periodEndedLabel,
+      generated: Formatters.formatDateShort(DateTime.now()),
+      selectedGlIds: _selectedGlIds,
+    );
 
     await Printing.layoutPdf(onLayout: (_) async => doc.save());
   }

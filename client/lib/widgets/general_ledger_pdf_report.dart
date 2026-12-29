@@ -21,6 +21,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/general_ledger_entry.dart';
+import 'pdf_report_components.dart';
 
 /// Builds the printable list of general ledger accounts, using as little
 /// paper as possible: A4 in two columns with narrow margins, a one-line
@@ -83,7 +84,7 @@ class GeneralLedgerPdfReport {
                 children: [
                   pw.Expanded(
                     child: pw.Text(
-                      _printable(entityName.isEmpty
+                      PdfReportComponents.printable(entityName.isEmpty
                           ? 'General Ledger'
                           : '$entityName - General Ledger'),
                       maxLines: 1,
@@ -139,16 +140,6 @@ class GeneralLedgerPdfReport {
     }
     return columns;
   }
-
-  /// Swaps characters the built-in PDF fonts can't draw for ones they can.
-  static String _printable(String s) => s
-      .replaceAll(RegExp('[\u2018\u2019]'), "'")
-      .replaceAll(RegExp('[\u201C\u201D]'), '"')
-      .replaceAll(RegExp('[\u2010-\u2015]'), '-')
-      .replaceAll('\u2026', '...')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll(RegExp('[^\u0020-\u007E\u00A1-\u00FF]'), '?')
-      .trim();
 }
 
 /// Column measurements at one text size.
@@ -165,7 +156,7 @@ class _Metrics {
     final double widest = accounts.fold(
         0,
         (double w, a) =>
-            math.max(w, textWidth(GeneralLedgerPdfReport._printable(a.label), bold: true)));
+            math.max(w, textWidth(PdfReportComponents.printable(a.label), bold: true)));
     codeWidth = math.min(widest + size, columnWidth * 0.4);
     gstWidth = textWidth('GST') + size * 0.6;
   }
@@ -237,9 +228,9 @@ class _Row {
     // Wrapped here rather than by the PDF library, so the height is known
     // when filling columns.
     final List<String> code =
-        m.wrap(GeneralLedgerPdfReport._printable(account.label), m.codeWidth, bold: bold);
+        m.wrap(PdfReportComponents.printable(account.label), m.codeWidth, bold: bold);
     final List<String> description =
-        m.wrap(GeneralLedgerPdfReport._printable(account.description), width, bold: bold);
+        m.wrap(PdfReportComponents.printable(account.description), width, bold: bold);
     final double height =
         math.max(code.length, description.length) * m.lineHeight + m.size * 0.15;
     final pw.TextStyle style =
