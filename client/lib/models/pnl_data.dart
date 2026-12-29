@@ -59,7 +59,7 @@ class PnLData {
         line.transactions.add(t);
       }
       return map.values.toList()
-        ..sort((GlLine a, GlLine b) => a.gl.label.compareTo(b.gl.label));
+        ..sort((GlLine a, GlLine b) => compareGlLabels(a.gl.label, b.gl.label));
     }
 
     final incomeLines = groupByGl(periodTxns, true);

@@ -29,6 +29,16 @@ GeneralLedgerEntry _gl(String id, String label, {String? parentId}) =>
     );
 
 void main() {
+  test('compareGlLabels orders by the numbers in the label', () {
+    final List<String> labels = [
+      '6-0600', '6-0140-10', '10-0010', '6-0140', '6-0140-5', '6-0600-20', '6-90', 'Other', '4-5020', //
+    ]..sort(compareGlLabels);
+
+    expect(labels, [
+      '4-5020', '6-90', '6-0140', '6-0140-5', '6-0140-10', '6-0600', '6-0600-20', '10-0010', 'Other', //
+    ]);
+  });
+
   group('sortGlHierarchically', () {
     test('sorts top-level accounts by label', () {
       final accounts = [_gl('a', 'Zebra'), _gl('b', 'Apple'), _gl('c', 'Mango')];

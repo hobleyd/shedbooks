@@ -40,11 +40,11 @@ class BudgetPdfReport {
     final incomeGl = glAccounts
         .where((g) => g.direction == GlDirection.moneyIn)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
     final expenseGl = glAccounts
         .where((g) => g.direction == GlDirection.moneyOut)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
 
     int budgetFn(String glId) {
       if (budget == null) return 0;

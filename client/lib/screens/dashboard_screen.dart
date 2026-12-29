@@ -803,10 +803,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildGlPicker() {
-    final incomeGls =
-        _glEntries.where((g) => g.direction == GlDirection.moneyIn).toList();
-    final expenseGls =
-        _glEntries.where((g) => g.direction == GlDirection.moneyOut).toList();
+    // The pickers show names without labels, so they are listed by name.
+    List<GeneralLedgerEntry> byName(GlDirection direction) =>
+        _glEntries.where((g) => g.direction == direction).toList()
+          ..sort((a, b) => a.description.compareTo(b.description));
+    final List<GeneralLedgerEntry> incomeGls = byName(GlDirection.moneyIn);
+    final List<GeneralLedgerEntry> expenseGls = byName(GlDirection.moneyOut);
     final canAdd = _pickerIncomeId != null && _pickerExpenseId != null;
 
     return Column(

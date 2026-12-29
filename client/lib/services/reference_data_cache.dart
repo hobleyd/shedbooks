@@ -279,7 +279,7 @@ class ReferenceDataCache extends ChangeNotifier {
         _glEntries = (jsonDecode(res.body) as List)
             .map((e) => GeneralLedgerEntry.fromJson(e as Map<String, dynamic>))
             .toList()
-          ..sort((a, b) => a.description.compareTo(b.description));
+          ..sort((a, b) => compareGlLabels(a.label, b.label));
         _glStatus = LoadStatus.loaded;
         _glError = null;
       }

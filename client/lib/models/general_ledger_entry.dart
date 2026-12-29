@@ -95,9 +95,29 @@ int glDepth(List<GeneralLedgerEntry> all, String id) {
   return depth;
 }
 
+/// Compares account labels by the numbers in them, part by part, so `6-90`
+/// comes before `6-0100` and `6-0140-5` before `6-0140-10`. A label comes
+/// before any longer label that starts with it. Parts that aren't both
+/// numbers are compared as text, ignoring case.
+int compareGlLabels(String a, String b) {
+  final RegExp parts = RegExp(r'\d+|\D+');
+  final List<String> as = parts.allMatches(a.trim()).map((m) => m[0]!).toList();
+  final List<String> bs = parts.allMatches(b.trim()).map((m) => m[0]!).toList();
+  for (int i = 0; i < as.length && i < bs.length; i++) {
+    final BigInt? an = BigInt.tryParse(as[i]);
+    final BigInt? bn = BigInt.tryParse(bs[i]);
+    final int cmp = an != null && bn != null
+        ? an.compareTo(bn)
+        : as[i].toLowerCase().compareTo(bs[i].toLowerCase());
+    if (cmp != 0) return cmp;
+  }
+  final int cmp = as.length.compareTo(bs.length);
+  return cmp != 0 ? cmp : a.compareTo(b);
+}
+
 /// Orders [accounts] so children are grouped immediately after their parent
 /// (recursively), with siblings at every level — including the top level —
-/// sorted by [GeneralLedgerEntry.label]. An account whose parent isn't
+/// sorted by [compareGlLabels]. An account whose parent isn't
 /// present in [accounts] (e.g. filtered out by direction beforehand) is
 /// treated as a root rather than dropped, so callers can safely sort an
 /// already direction-filtered subset.
@@ -110,7 +130,7 @@ List<GeneralLedgerEntry> sortGlHierarchically(List<GeneralLedgerEntry> accounts)
     byParent.putIfAbsent(parentKey, () => []).add(g);
   }
   for (final siblings in byParent.values) {
-    siblings.sort((a, b) => a.label.compareTo(b.label));
+    siblings.sort((a, b) => compareGlLabels(a.label, b.label));
   }
 
   final result = <GeneralLedgerEntry>[];

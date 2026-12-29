@@ -277,11 +277,11 @@ class _BudgetScreenState extends State<BudgetScreen>
     final income = _glAccounts
         .where((g) => g.direction == GlDirection.moneyIn)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
     final expense = _glAccounts
         .where((g) => g.direction == GlDirection.moneyOut)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
     return [...income.map((g) => g.id), ...expense.map((g) => g.id)];
   }
 
@@ -717,11 +717,11 @@ class _BudgetScreenState extends State<BudgetScreen>
     final incomeGl = _glAccounts
         .where((g) => g.direction == GlDirection.moneyIn)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
     final expenseGl = _glAccounts
         .where((g) => g.direction == GlDirection.moneyOut)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
 
     return Column(
       children: [
@@ -1079,11 +1079,11 @@ class _BudgetScreenState extends State<BudgetScreen>
     final incomeGl = _glAccounts
         .where((g) => g.direction == GlDirection.moneyIn)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
     final expenseGl = _glAccounts
         .where((g) => g.direction == GlDirection.moneyOut)
         .toList()
-      ..sort((a, b) => a.label.compareTo(b.label));
+      ..sort((a, b) => compareGlLabels(a.label, b.label));
 
     int budgetFor(String glId) {
       if (budget == null) return 0;

@@ -95,6 +95,14 @@ void main() {
     await tester.tap(find.text('Money Out'));
     await tester.pumpAndSettle();
 
+    expect(
+        tester
+            .widgetList<TextFormField>(find.byType(TextFormField))
+            .map((f) => f.controller!.text)
+            .where((t) => t.startsWith('6-')),
+        ['6-0140', '6-0140-45', '6-0600', '6-0600-10'],
+        reason: 'listed by label, not description');
+
     // Act
     await tester.tap(find.descendant(
       of: find
