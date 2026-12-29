@@ -242,6 +242,15 @@ class TransactionFormState extends State<TransactionForm> {
       _selectedBankAccountId != null &&
       _selectedBankAccountId == _cashAccountId;
 
+  /// Whether a saved transaction with no account recorded (imported, or older
+  /// than the account field) is being edited. It can be saved as it is.
+  bool get _accountNotRecorded =>
+      widget.initial != null && widget.initial!.bankAccountId == null;
+
+  /// Money-In shows a receipt number for cash, and when editing: a saved one
+  /// may be an invoice number, which links the payment to its invoice.
+  bool get _showsMoneyInReceipt => _isCash || widget.initial != null;
+
   /// Whether the payment method applies — only a non-cash Money-Out payment
   /// is sent to the bank in an upload file.
   bool get _usesPaymentMethod => _isMoneyOut && !_isCash;
@@ -268,13 +277,11 @@ class TransactionFormState extends State<TransactionForm> {
       // The saved choice, not the contact's default — the user may have
       // overridden it.
       _paymentMethod = t.paymentMethod;
-      if (_selectedGl?.direction == GlDirection.moneyOut) {
-        if (t.isCash) {
-          _cashReceiptController.text = t.receiptNumber;
-        } else {
-          _receiptOutController.text = t.receiptNumber;
-        }
-      } else if (t.isCash) {
+      // Goes in whichever field is on screen, so it follows the account shown
+      // rather than the saved cash flag.
+      if (_isMoneyOut && !_isCash) {
+        _receiptOutController.text = t.receiptNumber;
+      } else {
         _cashReceiptController.text = t.receiptNumber;
       }
       for (final TransactionEntry extra in widget.initialSplitLines) {
@@ -462,7 +469,8 @@ class TransactionFormState extends State<TransactionForm> {
           ? _paymentReferenceController.text.trim()
           : null,
       description: _descriptionController.text.trim(),
-      isCash: _isCash,
+      isCash: _isCash ||
+          (_selectedBankAccountId == null && (widget.initial?.isCash ?? false)),
       bankAccountId: _selectedBankAccountId,
       paymentMethod: _usesPaymentMethod ? _paymentMethod : PaymentMethod.directDebit,
       extraLines: [
@@ -484,7 +492,9 @@ class TransactionFormState extends State<TransactionForm> {
       return 'Please enter a contact';
     }
     if (_selectedGl == null) return 'Please select a general ledger account';
-    if (_selectedBankAccountId == null) return 'Please select an account';
+    if (_selectedBankAccountId == null && !_accountNotRecorded) {
+      return 'Please select an account';
+    }
     final amount = _parseAmount(_amountController.text);
     if (_extraLines.isNotEmpty && amount != null && amount <= 0) {
       return 'The other GL lines use up the whole payment or more — '
@@ -533,14 +543,18 @@ class TransactionFormState extends State<TransactionForm> {
     return null;
   }
 
+  /// Receipt number of a Money-In bank transfer that has none of its own.
+  static const String _bankTransferReceipt = 'Bank Transfer';
+
   String _buildReceiptNumber() {
     if (_isMoneyOut) {
       return _isCash
           ? _cashReceiptController.text.trim()
           : _receiptOutController.text.trim();
     }
-    if (_isCash) return _cashReceiptController.text.trim();
-    return 'Bank Transfer';
+    final String receipt = _cashReceiptController.text.trim();
+    if (_isCash || (_showsMoneyInReceipt && receipt.isNotEmpty)) return receipt;
+    return _bankTransferReceipt;
   }
 
   double? _parseAmount(String text) {
@@ -846,6 +860,11 @@ class TransactionFormState extends State<TransactionForm> {
         } else if (!isCashNow && _receiptOutController.text.isEmpty) {
           _receiptOutController.text = _cashReceiptController.text;
         }
+      } else if (!_isMoneyOut &&
+          isCashNow &&
+          _cashReceiptController.text.trim() == _bankTransferReceipt) {
+        // Cash needs a real receipt number.
+        _cashReceiptController.clear();
       }
     });
   }
@@ -1324,7 +1343,7 @@ class TransactionFormState extends State<TransactionForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildAccountDropdown(width: 240),
-        if (_isCash) ...[
+        if (_showsMoneyInReceipt) ...[
           const SizedBox(height: 8),
           SizedBox(
             width: 200,
@@ -1346,9 +1365,9 @@ class TransactionFormState extends State<TransactionForm> {
     );
   }
 
-  /// Dropdown of Cash + the entity's bank accounts. Selecting a non-cash
-  /// account never shows a receipt number field on Money-In transactions —
-  /// the receipt number is set invisibly to "Bank Transfer" on save.
+  /// Dropdown of Cash + the entity's bank accounts. A new non-cash Money-In
+  /// transaction has no receipt number field: it is set to
+  /// [_bankTransferReceipt] on save.
   Widget _buildAccountDropdown({required double width, bool compact = false}) {
     final items = widget.bankAccounts;
     final validValue = items.any((a) => a.id == _selectedBankAccountId)
@@ -1371,7 +1390,8 @@ class TransactionFormState extends State<TransactionForm> {
           isExpanded: true,
           isDense: true,
           underline: const SizedBox.shrink(),
-          hint: Text('Select account', style: TextStyle(fontSize: fontSize)),
+          hint: Text(_accountNotRecorded ? 'Not recorded' : 'Select account',
+              style: TextStyle(fontSize: fontSize)),
           items: items
               .map((a) => DropdownMenuItem(
                     value: a.id,
@@ -1735,7 +1755,7 @@ class TransactionFormState extends State<TransactionForm> {
                     )),
                   ),
                   const SizedBox(width: 8),
-                ] else if (_isCash) ...[
+                ] else if (_showsMoneyInReceipt) ...[
                   SizedBox(
                     width: 160,
                     child: _stretch(TextFormField(

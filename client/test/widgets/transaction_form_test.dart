@@ -1068,6 +1068,100 @@ void main() {
     });
   });
 
+  group('Editing keeps what was saved', () {
+    Future<TransactionFormData> editAndSave(
+      WidgetTester tester, {
+      required String receipt,
+      bool moneyIn = false,
+      bool isCash = false,
+      String? accountId,
+      List<BankAccountSummary> accounts = _multiBankAccounts,
+      Future<void> Function()? edit,
+    }) async {
+      TransactionFormData? saved;
+      await tester.pumpWidget(_withGstRateCache(MaterialApp(
+        home: Scaffold(
+          body: TransactionForm(
+            contacts: _contacts,
+            glEntries: const [_gl, _glIn],
+            bankAccounts: accounts,
+            nextMoneyOutReceipt: 'P-26002',
+            initial: TransactionEntry(
+              id: 't1',
+              contactId: 'c1',
+              generalLedgerId: moneyIn ? 'gl4' : 'gl1',
+              receiptNumber: receipt,
+              description: '',
+              transactionType: moneyIn ? 'credit' : 'debit',
+              amount: 5000,
+              gstAmount: 500,
+              totalAmount: 5500,
+              transactionDate: '2026-04-01',
+              isCash: isCash,
+              bankAccountId: accountId,
+            ),
+            compact: true,
+            isSaving: false,
+            onSave: (d) => saved = d,
+          ),
+        ),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, receipt), findsOneWidget);
+      await edit?.call();
+      tester.state<TransactionFormState>(find.byType(TransactionForm)).submit();
+      await tester.pump();
+      return saved!;
+    }
+
+    testWidgets('a payment with no account recorded saves without picking one',
+        (tester) async {
+      final TransactionFormData saved = await editAndSave(tester, receipt: 'CFM-1');
+
+      expect(find.text('Not recorded'), findsOneWidget);
+      expect(saved.bankAccountId, isNull);
+      expect(saved.receiptNumber, 'CFM-1');
+      expect(saved.isCash, isFalse);
+    });
+
+    testWidgets('a cash payment stays cash when no Cash account is listed',
+        (tester) async {
+      final TransactionFormData saved = await editAndSave(tester,
+          receipt: 'CASH-1', isCash: true, accounts: const [_bankA, _bankB]);
+
+      expect(saved.receiptNumber, 'CASH-1');
+      expect(saved.isCash, isTrue);
+    });
+
+    testWidgets('a Cash account payment shows its receipt even if not flagged cash',
+        (tester) async {
+      final TransactionFormData saved =
+          await editAndSave(tester, receipt: 'CASH-2', accountId: 'cash1');
+
+      expect(saved.receiptNumber, 'CASH-2');
+    });
+
+    testWidgets('Money In keeps its invoice number', (tester) async {
+      final TransactionFormData saved = await editAndSave(tester,
+          receipt: 'WMS-26-001', moneyIn: true, accountId: 'bank1');
+
+      expect(saved.receiptNumber, 'WMS-26-001');
+      expect(saved.bankAccountId, 'bank1');
+    });
+
+    testWidgets('Money In moved to Cash asks for a real receipt number', (tester) async {
+      final TransactionFormData saved = await editAndSave(tester,
+          receipt: 'Bank Transfer', moneyIn: true, accountId: 'bank1', edit: () async {
+        await _selectAccount(tester, 'Cash');
+        expect(find.widgetWithText(TextFormField, 'Bank Transfer'), findsNothing);
+        await tester.enterText(_fieldLabeled('Receipt No.'), 'R-9');
+      });
+
+      expect(saved.receiptNumber, 'R-9');
+      expect(saved.isCash, isTrue);
+    });
+  });
+
   group('Contact dropdown placement', () {
     // The add form sits below the transaction list, so on a short viewport
     // (a Windows laptop at 125–150% display scaling) there is almost no room
