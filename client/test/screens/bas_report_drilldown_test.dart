@@ -19,11 +19,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:shedbooks_client/models/contact_gl_filter.dart';
 import 'package:shedbooks_client/screens/bas_report_screen.dart';
 import 'package:shedbooks_client/services/api_client.dart';
+import 'package:shedbooks_client/services/permission_service.dart';
 import 'package:shedbooks_client/services/reference_data_cache.dart';
 
 void main() {
@@ -53,6 +56,18 @@ void main() {
       };
 
   late MockClient mock;
+  late ReferenceDataCache cache;
+
+  /// Purchases the server returns as well as the usual transactions.
+  List<Map<String, dynamic>> extra = [];
+
+  /// What /transactions was opened with.
+  Object? opened;
+
+  setUp(() {
+    extra = [];
+    opened = null;
+  });
 
   /// Pumps the BAS screen with: a GST-applicable sale, a GST-free sale, a
   /// GST-applicable purchase and a sale outside the quarter.
@@ -67,6 +82,7 @@ void main() {
                 txn('t2', 'credit', 'free', 0, 500, 'R-002', d),
                 txn('t3', 'debit', 'gst', 30, 330, 'P-001', d),
                 txn('t4', 'credit', 'gst', 900, 9900, 'R-OLD', '2000-01-15'),
+                ...extra,
               ]),
               200);
         case '/general-ledger':
@@ -87,6 +103,15 @@ void main() {
                   'direction': 'moneyIn',
                 },
               ]),
+              200);
+        case '/roles/effective':
+          return http.Response(
+              jsonEncode({
+                'pages': {
+                  'transactions': {'canRead': true, 'canWrite': true},
+                },
+                'actions': <String, dynamic>{},
+              }),
               200);
         case '/contacts':
           return http.Response(
@@ -109,9 +134,26 @@ void main() {
 
     await http.runWithClient(() async {
       final ApiClient api = ApiClient(baseUrl: '', getToken: () => null);
-      await tester.pumpWidget(ChangeNotifierProvider<ReferenceDataCache>(
-        create: (_) => ReferenceDataCache(api),
-        child: const MaterialApp(home: Scaffold(body: BasReportScreen())),
+      cache = ReferenceDataCache(api);
+      final PermissionService permissions = PermissionService(api);
+      await tester.runAsync(permissions.refresh);
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<ReferenceDataCache>.value(value: cache),
+          ChangeNotifierProvider<PermissionService>.value(value: permissions),
+        ],
+        child: MaterialApp.router(
+          routerConfig: GoRouter(routes: [
+            GoRoute(
+                path: '/', builder: (_, __) => const Scaffold(body: BasReportScreen())),
+            GoRoute(
+                path: '/transactions',
+                builder: (_, GoRouterState state) {
+                  opened = state.extra;
+                  return const Scaffold();
+                }),
+          ]),
+        ),
       ));
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -181,6 +223,61 @@ void main() {
           findsNothing);
       expect(find.descendant(of: dialog, matching: find.text('\$0.30')),
           findsNWidgets(2));
+    });
+  });
+
+  group('BasReportScreen purchases with no GST', () {
+    testWidgets('says nothing when every purchase has GST', (WidgetTester tester) async {
+      await pumpScreen(tester);
+
+      expect(find.textContaining('no GST recorded'), findsNothing);
+    });
+
+    testWidgets('lists them and opens one in Transactions', (WidgetTester tester) async {
+      // Arrange
+      extra = [txn('t5', 'debit', 'gst', 0, 1100, 'P-002', dateInPreviousQuarter())];
+      await pumpScreen(tester);
+
+      // Act
+      await http.runWithClient(() async {
+        await tester.tap(find.text('1 purchase has no GST recorded'));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      // Assert
+      expect(find.text('Supplier is GST registered (1)'), findsOneWidget);
+      expect(find.text('\$11.00'), findsOneWidget);
+      expect(find.text('P-001'), findsNothing);
+
+      // Act
+      await tester.tap(find.text('P-002'));
+      await tester.pumpAndSettle();
+
+      // Assert
+      final ContactGlFilter filter = opened! as ContactGlFilter;
+      expect(filter.contactIds, {'c1'});
+      expect(filter.glIds, {'gst'});
+      expect(filter.moneyOut, isTrue);
+      expect(filter.year, int.parse(dateInPreviousQuarter().substring(0, 4)));
+    });
+
+    testWidgets('drops one corrected on another screen', (WidgetTester tester) async {
+      // Arrange
+      final String d = dateInPreviousQuarter();
+      extra = [txn('t5', 'debit', 'gst', 0, 1100, 'P-002', d)];
+      await pumpScreen(tester);
+
+      // Act
+      extra = [txn('t5', 'debit', 'gst', 100, 1100, 'P-002', d)];
+      await http.runWithClient(
+          () => tester.runAsync(cache.refreshTransactions), () => mock);
+      await tester.pumpAndSettle();
+
+      // Assert
+      expect(find.textContaining('no GST recorded'), findsNothing);
+      expect(find.text('\$1.30'), findsOneWidget);
     });
   });
 }

@@ -113,6 +113,8 @@ A Money-Out payment coded to several GL accounts is stored as **one ordinary `tr
 ## Money-Out GST
 The transaction form works out GST only when the GL account is `gstApplicable` **and** the contact is GST registered (a Person never can be). Ticking **Reimbursement** drops the contact condition, since the shop charged the GST. The tick is not stored: editing a payment that has GST but an unregistered contact opens with it ticked. GST can always be typed over.
 
+The BAS Report lists the quarter's Money-Out rows with no GST on a `gstApplicable` account (`client/lib/utils/missing_gst.dart`), grouped by the contact's current type and GST registration. Each links to `/transactions` with a `ContactGlFilter` (`moneyOut: true`).
+
 ## Bank Upload Files (ABA / BPAY)
 Each Money-Out transaction carries `payment_method` (migration 067): `directDebit` (default) or `bpay`, values matching the `PaymentMethod` enum names on both server and client. It is shared by every line of a split, like `isCash`. The form defaults it from the contact's `isBpay` when a contact is picked; editing keeps the saved value.
 

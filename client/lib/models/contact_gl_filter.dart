@@ -18,8 +18,8 @@
 import 'general_ledger_entry.dart';
 
 /// Passed as route extra when navigating to /transactions from a member's
-/// Status on the Membership screen — shows a year of the transactions from
-/// [contactIds] coded to any of [glIds] (an account and its children).
+/// Status on the Membership screen, or from a purchase with no GST on the BAS
+/// Report — shows a year of the transactions from [contactIds] coded to any of [glIds] (an account and its children).
 class ContactGlFilter {
   /// The contacts whose transactions are shown (more than one when
   /// duplicate contacts share a member's name).
@@ -34,11 +34,15 @@ class ContactGlFilter {
   /// The calendar year shown first.
   final int year;
 
+  /// Whether to open on the Money Out tab rather than Money In.
+  final bool moneyOut;
+
   const ContactGlFilter({
     required this.contactIds,
     required this.glIds,
     required this.title,
     required this.year,
+    this.moneyOut = false,
   });
 
   /// The ids of the account labelled [label] and all its descendants in

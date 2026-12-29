@@ -148,7 +148,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     _tabController = TabController(
       length: 2,
       vsync: this,
-      initialIndex: startOnMoneyOut ? 1 : 0,
+      initialIndex: startOnMoneyOut || (contactGl?.moneyOut ?? false) ? 1 : 0,
     );
     if (startOnMoneyOut) {
       _searchContact = widget.initialContact;
@@ -204,7 +204,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         _searchContact = null;
         _searchGlPair = null;
         _searchYear = newContactGl.year;
-        _tabController.index = 0;
+        _tabController.index = newContactGl.moneyOut ? 1 : 0;
       });
     }
   }

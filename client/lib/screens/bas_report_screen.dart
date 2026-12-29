@@ -16,17 +16,23 @@
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
 import '../models/contact_entry.dart';
+import '../models/contact_gl_filter.dart';
 import '../models/entity_details.dart';
 import '../models/general_ledger_entry.dart';
+import '../models/permission_page.dart';
 import '../models/transaction_entry.dart';
+import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
+import '../utils/missing_gst.dart';
+import '../widgets/missing_gst_dialog.dart';
 import '../widgets/pdf_report_components.dart';
 
 /// BAS (Business Activity Statement) report screen.
@@ -41,11 +47,14 @@ class _BasReportScreenState extends State<BasReportScreen> {
   bool _loading = true;
   String? _loadError;
 
-  List<TransactionEntry> _allTransactions = [];
-  Map<String, GeneralLedgerEntry> _glMap = {};
-  List<GeneralLedgerEntry> _glEntries = [];
-  Map<String, ContactEntry> _contactMap = {};
-  EntityDetails? _entityDetails;
+  // Read from the shared cache, so a payment or contact corrected on another
+  // screen is reflected here without a refresh.
+  ReferenceDataCache get _cache => context.read<ReferenceDataCache>();
+  List<TransactionEntry> get _allTransactions => _cache.transactions;
+  List<GeneralLedgerEntry> get _glEntries => _cache.glEntries;
+  Map<String, GeneralLedgerEntry> get _glMap => {for (final g in _glEntries) g.id: g};
+  Map<String, ContactEntry> get _contactMap => {for (final c in _cache.contacts) c.id: c};
+  EntityDetails? get _entityDetails => _cache.entityDetails;
 
   late int _quarter;
   late int _year;
@@ -125,11 +134,6 @@ class _BasReportScreenState extends State<BasReportScreen> {
       }
 
       setState(() {
-        _allTransactions = cache.transactions;
-        _glMap = {for (final g in cache.glEntries) g.id: g};
-        _glEntries = cache.glEntries;
-        _contactMap = {for (final c in cache.contacts) c.id: c};
-        _entityDetails = cache.entityDetails;
         _loading = false;
       });
     } catch (e) {
@@ -157,8 +161,12 @@ class _BasReportScreenState extends State<BasReportScreen> {
 
   // ── BAS computations ───────────────────────────────────────────────────────
 
-  bool _isGstApplicable(TransactionEntry t) =>
-      _glMap[t.generalLedgerId]?.gstApplicable ?? false;
+
+  /// The transactions in [txns] coded to accounts that carry GST.
+  List<TransactionEntry> _gstApplicable(Iterable<TransactionEntry> txns) {
+    final Map<String, GeneralLedgerEntry> gl = _glMap;
+    return txns.where((t) => gl[t.generalLedgerId]?.gstApplicable ?? false).toList();
+  }
 
   /// Transactions that make up G1: all credit (money-in) transactions.
   List<TransactionEntry> _g1Transactions(List<TransactionEntry> txns) =>
@@ -166,11 +174,11 @@ class _BasReportScreenState extends State<BasReportScreen> {
 
   /// Transactions that make up 1A: GST-applicable credit transactions.
   List<TransactionEntry> _oneATransactions(List<TransactionEntry> txns) =>
-      txns.where((t) => t.isCredit && _isGstApplicable(t)).toList();
+      _gstApplicable(txns.where((t) => t.isCredit));
 
   /// Transactions that make up 1B: GST-applicable debit transactions.
   List<TransactionEntry> _oneBTransactions(List<TransactionEntry> txns) =>
-      txns.where((t) => !t.isCredit && _isGstApplicable(t)).toList();
+      _gstApplicable(txns.where((t) => !t.isCredit));
 
   /// G1: Total sales — all credit (money-in) transaction totals.
   int _computeG1(List<TransactionEntry> txns) =>
@@ -403,6 +411,7 @@ class _BasReportScreenState extends State<BasReportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<ReferenceDataCache>();
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -525,6 +534,7 @@ class _BasReportScreenState extends State<BasReportScreen> {
             ),
           ],
         ),
+        _buildMissingGstNotice(txns),
         const SizedBox(height: 16),
         _buildNetCard(netGst, isPayable),
         const SizedBox(height: 16),
@@ -539,6 +549,82 @@ class _BasReportScreenState extends State<BasReportScreen> {
         ),
         const SizedBox(height: 32),
       ],
+    );
+  }
+
+  /// Points out purchases with no GST on accounts that normally carry it.
+  /// Takes no space when there are none.
+  Widget _buildMissingGstNotice(List<TransactionEntry> txns) {
+    final bool contactsFailed = _cache.contactsStatus == LoadStatus.error;
+    final Map<MissingGstReason, List<TransactionEntry>> groups =
+        findMissingGst(transactions: txns, accounts: _glMap, contacts: _contactMap);
+    if (groups.isEmpty) return const SizedBox.shrink();
+
+    final int count = groups.values.fold(0, (s, g) => s + g.length);
+    final int likely = groups[MissingGstReason.registered]?.length ?? 0;
+    final String detail = contactsFailed
+        ? "Contacts couldn't be loaded. Refresh to check these."
+        : likely == 0
+            ? 'None are from GST registered suppliers, so \$0.00 may be right.'
+            : '$likely ${likely == 1 ? 'is' : 'are'} from GST registered '
+                'suppliers, so GST was probably left out.';
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: likely > 0 && !contactsFailed ? Colors.orange.shade50 : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(8),
+        child: ListTile(
+          leading: Icon(Icons.rule, color: Colors.orange.shade800),
+          title: Text(
+              '$count purchase${count == 1 ? ' has' : 's have'} no GST recorded'),
+          subtitle: Text(detail),
+          trailing: contactsFailed ? null : const Icon(Icons.chevron_right),
+          onTap: contactsFailed ? null : () => _showMissingGst(groups),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMissingGst(
+      Map<MissingGstReason, List<TransactionEntry>> groups) async {
+    final int year = _year;
+    final String period = 'Q$_quarter $_year · $_periodLabel';
+    final Map<String, ContactEntry> contacts = _contactMap;
+    final Map<String, GeneralLedgerEntry> accounts = _glMap;
+    final List<GeneralLedgerEntry> glEntries = _glEntries;
+    final bool canOpen =
+        context.read<PermissionService>().canReadPage(PermissionPage.transactions);
+    // The last day of the quarter; 10% if no rate is set up, as on the form.
+    final double rate =
+        (await _cache.fetchEffectiveGstRate(DateTime(_year, _quarter * 3 + 1, 0)))?.rate ??
+            0.10;
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => MissingGstDialog(
+        groups: groups,
+        periodLabel: period,
+        gstRate: rate,
+        contactName: (t) => contacts[t.contactId]?.name ?? '—',
+        accountName: (t) => buildGlPath(glEntries, t.generalLedgerId),
+        onOpen: !canOpen
+            ? null
+            : (t) {
+                Navigator.of(ctx).pop();
+                context.go(
+                  '/transactions',
+                  extra: ContactGlFilter(
+                    contactIds: {t.contactId},
+                    glIds: {t.generalLedgerId},
+                    title: '${contacts[t.contactId]?.name ?? 'Unknown contact'} — '
+                        '${accounts[t.generalLedgerId]?.description ?? ''}',
+                    year: year,
+                    moneyOut: true,
+                  ),
+                );
+              },
+      ),
     );
   }
 
