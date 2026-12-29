@@ -369,16 +369,21 @@ class _MembershipScreenState extends State<MembershipScreen> {
     });
     try {
       final client = context.read<ApiClient>();
+      // Started together, not one after another: this also runs after every
+      // save, and the user waits for all of them. These three never throw.
+      final equipmentRequest = _loadEquipment(client);
+      final membershipTypesRequest = _loadMembershipTypes(client);
+      final paymentsRequest = _loadPayments(client);
       final res = await client.get('/members');
       if (res.statusCode == 200) {
         final List<dynamic> data = jsonDecode(res.body);
         final entries =
             data.map((e) => MemberEntry.fromJson(e as Map<String, dynamic>)).toList();
         final newRows = entries.map(_MemberRow.fromEntry).toList();
-        final equipment = await _loadEquipment(client);
-        final List<MembershipTypeEntry> membershipTypes = await _loadMembershipTypes(client);
+        final equipment = await equipmentRequest;
+        final List<MembershipTypeEntry> membershipTypes = await membershipTypesRequest;
         final (MembershipPaymentStatus payments, String? paymentsError) =
-            await _loadPayments(client);
+            await paymentsRequest;
         for (final _MemberRow r in newRows) {
           r.paidThroughYear = payments.paidThroughByMemberId[r.id];
           r.payerContactIds = payments.payerContactIdsByMemberId[r.id] ?? const [];

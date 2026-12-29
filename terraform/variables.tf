@@ -126,9 +126,9 @@ variable "server_memory" {
 }
 
 variable "client_min_replicas" {
-  description = "Minimum replicas for the client (nginx + Flutter web) app. Safe to scale to zero — it's stateless and cold-starts fast."
+  description = "Minimum replicas for the client (nginx + Flutter web) app. Pinned to 1 (not 0): every API call goes through this nginx, so once scaled to zero after a few idle minutes (e.g. while someone fills in a long form) the next Save waits for a cold start and can fail with a network error."
   type        = number
-  default     = 0
+  default     = 1
 }
 
 variable "client_max_replicas" {

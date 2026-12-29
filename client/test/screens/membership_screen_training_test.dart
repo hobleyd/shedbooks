@@ -15,6 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -61,7 +62,7 @@ void main() {
   /// member (already trained on the band saw, with a legacy metalworking
   /// induction date).
   Future<void> pumpScreen(WidgetTester tester,
-      {Size size = const Size(1800, 1000)}) async {
+      {Size size = const Size(1800, 1000), Future<void> Function()? onGet}) async {
     sent = [];
     mock = MockClient((http.Request req) async {
       final String path = req.url.path;
@@ -78,6 +79,7 @@ void main() {
             }),
             200);
       }
+      if (req.method == 'GET') await onGet?.call();
       if (path == '/members/membership-types') {
         return http.Response(
             jsonEncode([
@@ -218,6 +220,23 @@ void main() {
       expect(trainingBody['assetIds'], unorderedEquals(['a-saw', 'a-drill']));
       expect(trainingBody['trainedOn'], today);
     });
+  });
+
+  testWidgets('loads its four lists at the same time, not one after another',
+      (WidgetTester tester) async {
+    // Arrange — no request is answered until all four have arrived.
+    int waiting = 0;
+    final Completer<void> allArrived = Completer<void>();
+
+    // Act
+    await pumpScreen(tester, onGet: () {
+      if (++waiting == 4) allArrived.complete();
+      return allArrived.future;
+    });
+
+    // Assert
+    expect(waiting, 4);
+    expect(find.text('Honorary'), findsOneWidget);
   });
 
   group('MembershipScreen membership type', () {
