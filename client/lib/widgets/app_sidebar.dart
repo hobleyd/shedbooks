@@ -307,6 +307,7 @@ class _ReportsNavGroup extends StatelessWidget {
 
   static const _allSubItems = [
     (label: 'Assets', icon: Icons.inventory_2_outlined, path: '/reports/assets', page: PermissionPage.reportsAssets),
+    (label: 'Balance Sheet', icon: Icons.balance_outlined, path: '/reports/balance-sheet', page: PermissionPage.reportsBalanceSheet),
     (label: 'BAS Report', icon: Icons.receipt_long_outlined, path: '/reports/bas', page: PermissionPage.reportsBas),
     (label: 'Budget', icon: Icons.account_balance_wallet_outlined, path: '/reports/budget', page: PermissionPage.reportsBudget),
     (label: 'Financial Performance', icon: Icons.analytics_outlined, path: '/reports/financial-performance', page: PermissionPage.reportsFinancialPerformance),

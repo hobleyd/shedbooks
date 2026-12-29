@@ -371,6 +371,68 @@ components:
           minLength: 1
           maxLength: 100
 
+    BalanceSheetItem:
+      type: object
+      required: [category, description, amountCents]
+      properties:
+        category:
+          type: string
+          enum: [gstRefundable, gstPayable, equipment, unpaidBills, otherCurrentAsset,
+                 otherNonCurrentAsset, otherCurrentLiability, nonCurrentLiability]
+        description:
+          type: string
+          maxLength: 200
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 0
+
+    BalanceSheet:
+      type: object
+      required: [date, lines, items, warnings, suggestedGstCents, registerEquipmentCents,
+                 hasBankBalances, netAssetsCents]
+      properties:
+        date:
+          type: string
+          format: date
+        lines:
+          type: array
+          items:
+            type: object
+            required: [key, section, label, amountCents]
+            properties:
+              key:
+                type: string
+                description: Identifies the same line on another date's balance sheet
+              section:
+                type: string
+                enum: [currentAssets, nonCurrentAssets, currentLiabilities, nonCurrentLiabilities]
+              label:
+                type: string
+              amountCents:
+                type: integer
+                format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BalanceSheetItem'
+        warnings:
+          type: array
+          items:
+            type: string
+        suggestedGstCents:
+          type: integer
+          format: int64
+          description: GST for the quarter to date on the BAS basis; positive when owed
+        registerEquipmentCents:
+          type: integer
+          format: int64
+        hasBankBalances:
+          type: boolean
+        netAssetsCents:
+          type: integer
+          format: int64
+
     MembershipFee:
       type: object
       required: [id, year, feeCents, createdAt, updatedAt]
@@ -1056,6 +1118,89 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Members are still assigned this type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /balance-sheet/{date}:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        description: Balance date
+        schema:
+          type: string
+          format: date
+
+    get:
+      summary: Balance sheet as at a date
+      operationId: getBalanceSheet
+      tags: [BalanceSheet]
+      responses:
+        '200':
+          description: Balance sheet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceSheet'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      summary: Replace the figures typed in for a date (administrators by default)
+      operationId: saveBalanceSheetItems
+      tags: [BalanceSheet]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/BalanceSheetItem'
+      responses:
+        '200':
+          description: Updated balance sheet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceSheet'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
           content:
             application/json:
               schema:

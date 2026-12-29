@@ -29,6 +29,8 @@ enum PermissionPage {
   assets('assets', 'Asset Register', PermissionPageGroup.main, '/assets'),
   capexRequests('capex-requests', 'Capex Requests', PermissionPageGroup.main, '/capex-requests'),
   reportsAssets('reports-assets', 'Assets', PermissionPageGroup.reports, '/reports/assets'),
+  reportsBalanceSheet('reports-balance-sheet', 'Balance Sheet', PermissionPageGroup.reports,
+      '/reports/balance-sheet'),
   reportsBas('reports-bas', 'BAS Report', PermissionPageGroup.reports, '/reports/bas'),
   reportsPl('reports-pl', 'P&L', PermissionPageGroup.reports, '/reports/pl'),
   reportsBudget('reports-budget', 'Budget', PermissionPageGroup.reports, '/reports/budget'),

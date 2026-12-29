@@ -110,6 +110,12 @@ class BackupHandler {
         FROM membership_fees WHERE entity_id = @entityId AND deleted_at IS NULL
       ''', {'entityId': entityId});
 
+      final balanceSheetItems = await _queryRows('''
+        SELECT id::text, entity_id, balance_date, category, description,
+               amount_cents, line_no, created_at
+        FROM balance_sheet_items WHERE entity_id = @entityId AND deleted_at IS NULL
+      ''', {'entityId': entityId});
+
       final bankImports = await _queryRows('''
         SELECT id::text, entity_id, process_date, description,
                amount_cents, is_debit, imported_at
@@ -270,6 +276,7 @@ class BackupHandler {
         'closing_bank_balances': closingBalances,
         'locked_months': lockedMonths,
         'membership_fees': membershipFees,
+        'balance_sheet_items': balanceSheetItems,
         'bank_imports': bankImports,
         'dashboard_preferences': dashPrefs,
         'entity_details': entityDetails,
@@ -376,6 +383,10 @@ class BackupHandler {
         // keep the current fees rather than wiping them.
         if (backup.containsKey('membership_fees')) {
           await _del(tx, 'membership_fees', entityId);
+        }
+        // Likewise for balance_sheet_items (migration 073).
+        if (backup.containsKey('balance_sheet_items')) {
+          await _del(tx, 'balance_sheet_items', entityId);
         }
         await _del(tx, 'bank_imports', entityId);
         await _del(tx, 'bank_accounts', entityId);
@@ -742,6 +753,29 @@ class BackupHandler {
               'fc': r['fee_cents'] as int,
               'ca': r['created_at'] as String,
               'ua': r['updated_at'] as String,
+            },
+          );
+        }
+
+        for (final r in _rows(backup, 'balance_sheet_items')) {
+          await tx.execute(
+            Sql.named('''
+              INSERT INTO balance_sheet_items
+                (id, entity_id, balance_date, category, description,
+                 amount_cents, line_no, created_at)
+              VALUES (
+                @id::uuid, @e, @bd::date, @cat, @desc, @ac, @ln, @ca::timestamptz
+              )
+            '''),
+            parameters: {
+              'id': r['id'] as String,
+              'e': entityId,
+              'bd': _dateString(r['balance_date']),
+              'cat': r['category'] as String,
+              'desc': r['description'] as String,
+              'ac': r['amount_cents'] as int,
+              'ln': r['line_no'] as int,
+              'ca': r['created_at'] as String,
             },
           );
         }

@@ -150,6 +150,15 @@ The kinds of membership an entity offers live in `membership_types` (migration 0
 - **Status link**: the response also carries `payerContactIdsByMemberId` (the contacts matched to each member). When a member has any, and the user can read Transactions, the Status cell links to `/transactions` with a `ContactGlFilter` extra (those contacts + the Membership GL and its children). It opens on the paid-through year, or the current year when nothing is paid or the paid year is in the future.
 - The stored `membership_status` is not updated, so CardDAV, O365 sync, import and backup still carry the typed value.
 
+## Balance Sheet
+`GET /balance-sheet/{date}` (page `reports-balance-sheet`, read by everyone) builds the position on a date in `GetBalanceSheetUseCase`. The screen (`/reports/balance-sheet`) fetches the chosen month end and the same date a year earlier, opens on the last 31 December (the year end), and prints `BalanceSheetPdfReport`.
+
+- **Bank accounts**: latest `closing_bank_balances` row on or before the date, with a warning when it isn't on the date itself. **Cash** is the running total of `is_cash` transactions, as on the dashboard.
+- **Unpaid invoices**: judged by the payment transaction's date (receipt number = invoice number), not `paid_at`, which is only when it was marked paid. Their GST is also shown as a liability.
+- **Equipment**: the Asset Register's present-day estimated values, because the register keeps no history. A typed `equipment` figure replaces it for that date.
+- **Typed-in figures** live in `balance_sheet_items` (migration 073), a set per date. `PUT /balance-sheet/{date}` (administrators by default) takes the *complete* `items[]`. GST is only suggested (BAS basis, quarter to date) and is left out, with a warning, until someone confirms it. A confirmed 0 counts.
+- **Backup**: included as `balance_sheet_items`. Restoring a backup taken before 073 keeps the current figures.
+
 ## Monthly Report → SharePoint Upload
 After **Generate** on the Monthly Report screen, `SharePointUploadDialog` offers (no print preview — only users without Monthly Report write access, who can't upload, get the print preview instead) to upload the report PDF plus the attached bank statements to `Treasurer/YYYY/Monthly Financial Reports/YYYY-MM <Month>` (`client/lib/utils/sharepoint_paths.dart`). The user must confirm the folder (re-checked against SharePoint after any edit) and can rename or leave out each file; same-named files are replaced and flagged first.
 

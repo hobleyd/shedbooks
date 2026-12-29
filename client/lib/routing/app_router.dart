@@ -26,6 +26,7 @@ import '../models/permission_page.dart';
 import '../screens/app_shell.dart';
 import '../screens/audit_screen.dart';
 import '../screens/backup_screen.dart';
+import '../screens/balance_sheet_screen.dart';
 import '../screens/bank_accounts_screen.dart';
 import '../screens/contacts_screen.dart';
 import '../screens/entity_screen.dart';
@@ -150,6 +151,12 @@ GoRouter createRouter(AuthState authState, PermissionService permissionService) 
             GoRoute(
               path: '/capex-requests',
               builder: (context, state) => const CapexRequestsScreen(),
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/reports/balance-sheet',
+              builder: (context, state) => const BalanceSheetScreen(),
             ),
           ]),
           StatefulShellBranch(routes: [

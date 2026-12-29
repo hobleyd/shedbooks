@@ -149,6 +149,7 @@ const _tableMap = {
   'gst-rates': 'gst_rates',
   'membership-fees': 'membership_fees',
   'membership-types': 'membership_types',
+  'balance-sheet': 'balance_sheet_items',
   'bank-accounts': 'bank_accounts',
   'entity-details': 'entity_details',
   'dashboard-preferences': 'dashboard_preferences',

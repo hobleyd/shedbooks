@@ -29,6 +29,7 @@ enum PermissionPage {
   assets('assets'),
   capexRequests('capex-requests'),
   reportsAssets('reports-assets'),
+  reportsBalanceSheet('reports-balance-sheet'),
   reportsBas('reports-bas'),
   reportsPl('reports-pl'),
   reportsBudget('reports-budget'),

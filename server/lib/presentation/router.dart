@@ -45,6 +45,7 @@ import '../infrastructure/repositories/postgres_general_ledger_repository.dart';
 import '../infrastructure/repositories/postgres_contact_repository.dart';
 import '../infrastructure/repositories/postgres_dashboard_preference_repository.dart';
 import '../infrastructure/repositories/postgres_bank_account_repository.dart';
+import '../infrastructure/repositories/postgres_balance_sheet_repository.dart';
 import '../infrastructure/repositories/postgres_closing_bank_balance_repository.dart';
 import '../infrastructure/repositories/postgres_entity_details_repository.dart';
 import '../infrastructure/repositories/postgres_gst_rate_repository.dart';
@@ -125,6 +126,8 @@ import '../application/o365/sync_members_to_o365_use_case.dart';
 import '../application/users/set_user_app_role_use_case.dart';
 import '../infrastructure/repositories/postgres_budget_repository.dart';
 import '../infrastructure/repositories/postgres_user_presence_repository.dart';
+import '../application/balance_sheet/get_balance_sheet_use_case.dart';
+import '../application/balance_sheet/save_balance_sheet_items_use_case.dart';
 import '../application/closing_bank_balance/list_all_closing_bank_balances_use_case.dart';
 import '../application/closing_bank_balance/list_closing_bank_balances_use_case.dart';
 import '../application/closing_bank_balance/save_closing_bank_balance_use_case.dart';
@@ -183,6 +186,7 @@ import 'handlers/abn_lookup_handler.dart';
 import 'handlers/bank_reconciliation_handler.dart';
 import 'handlers/bank_imports_handler.dart';
 import 'handlers/budget_handler.dart';
+import 'handlers/balance_sheet_handler.dart';
 import 'handlers/closing_bank_balance_handler.dart';
 import 'handlers/locked_month_handler.dart';
 import 'handlers/audit_handler.dart';
@@ -299,6 +303,13 @@ Handler buildRouter({
     set: SetMembershipFeeUseCase(membershipFeeRepository),
     delete: DeleteMembershipFeeUseCase(membershipFeeRepository),
     repository: membershipFeeRepository,
+  );
+
+  final balanceSheetRepository = PostgresBalanceSheetRepository(pool);
+  final balanceSheetHandler = BalanceSheetHandler(
+    get: GetBalanceSheetUseCase(balanceSheetRepository),
+    save: SaveBalanceSheetItemsUseCase(balanceSheetRepository),
+    repository: balanceSheetRepository,
   );
 
   final membershipTypeRepository = PostgresMembershipTypeRepository(pool);
@@ -582,6 +593,8 @@ Handler buildRouter({
         _authed(_membershipFeeRouter(membershipFeeHandler, rolePermissionRepository)))
     ..mount('/membership-types',
         _authed(_membershipTypeRouter(membershipTypeHandler, rolePermissionRepository)))
+    ..mount('/balance-sheet',
+        _authed(_balanceSheetRouter(balanceSheetHandler, rolePermissionRepository)))
     ..mount('/contacts',
         _authed(_contactRouter(contactHandler, rolePermissionRepository)))
     ..mount('/transactions',
@@ -805,6 +818,15 @@ Router _membershipFeeRouter(MembershipFeeHandler h, IRolePermissionRepository pe
     ..get('/', _page(permissions, page, PermissionAccess.read, h.handleList))
     ..put('/<year>', _pageId(permissions, page, PermissionAccess.write, h.handleSet))
     ..delete('/<year>', _pageId(permissions, page, PermissionAccess.write, h.handleDelete));
+}
+
+// Everyone can read the report; only administrators can change the typed-in
+// figures by default.
+Router _balanceSheetRouter(BalanceSheetHandler h, IRolePermissionRepository permissions) {
+  const page = PermissionPage.reportsBalanceSheet;
+  return Router()
+    ..get('/<date>', _pageId(permissions, page, PermissionAccess.read, h.handleGet))
+    ..put('/<date>', _pageId(permissions, page, PermissionAccess.write, h.handleSave));
 }
 
 // Administrators only by default (Membership Types admin page). The
