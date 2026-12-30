@@ -40,6 +40,7 @@ class TransactionResponse {
   final String? bankAccountId;
   final String? splitGroupId;
   final int? splitLineNo;
+  final bool gstConfirmed;
 
   const TransactionResponse({
     required this.id,
@@ -62,6 +63,7 @@ class TransactionResponse {
     this.bankAccountId,
     this.splitGroupId,
     this.splitLineNo,
+    required this.gstConfirmed,
   });
 
   factory TransactionResponse.fromEntity(Transaction entity) {
@@ -86,6 +88,7 @@ class TransactionResponse {
       bankAccountId: entity.bankAccountId,
       splitGroupId: entity.splitGroupId,
       splitLineNo: entity.splitLineNo,
+      gstConfirmed: entity.gstConfirmed,
     );
   }
 
@@ -110,6 +113,7 @@ class TransactionResponse {
         if (bankAccountId != null) 'bankAccountId': bankAccountId,
         if (splitGroupId != null) 'splitGroupId': splitGroupId,
         if (splitLineNo != null) 'splitLineNo': splitLineNo,
+        'gstConfirmed': gstConfirmed,
       };
 
   String toJsonString() => jsonEncode(toJson());

@@ -31,12 +31,16 @@
 import 'dart:io';
 
 import 'package:postgres/postgres.dart';
+import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 import 'package:shedbooks_server/domain/entities/transaction.dart';
 import 'package:shedbooks_server/domain/entities/transaction_line.dart';
+import 'package:shedbooks_server/domain/exceptions/transaction_exception.dart';
 import 'package:shedbooks_server/infrastructure/database/database_migrator.dart';
+import 'package:shedbooks_server/infrastructure/encryption/backup_crypto.dart';
 import 'package:shedbooks_server/infrastructure/repositories/postgres_transaction_repository.dart';
+import 'package:shedbooks_server/presentation/handlers/backup_handler.dart';
 
 void main() {
   final String? host = Platform.environment['TEST_DB_HOST'];
@@ -126,6 +130,121 @@ void main() {
 
     tearDownAll(() async {
       await pool.close();
+    });
+
+    group('GST confirmation', () {
+      Future<Transaction> noGst() => sut.create(
+            entityId: tEntityId,
+            contactId: contactId,
+            generalLedgerId: glA,
+            amount: 700,
+            gstAmount: 0,
+            transactionType: TransactionType.debit,
+            receiptNumber: 'IT-${++receiptSeq}',
+            description: 'no gst',
+            transactionDate: tDate,
+          );
+
+      Future<Transaction> edit(Transaction t, {int? amount, String description = 'edited'}) =>
+          sut.update(
+            id: t.id,
+            entityId: tEntityId,
+            contactId: t.contactId,
+            generalLedgerId: t.generalLedgerId,
+            amount: amount ?? t.amount,
+            gstAmount: t.gstAmount,
+            transactionType: t.transactionType,
+            receiptNumber: t.receiptNumber,
+            description: description,
+            transactionDate: t.transactionDate,
+          );
+
+      test('is saved, can be taken back, and lapses when the amount changes', () async {
+        // Arrange
+        final Transaction t = await noGst();
+        expect(t.gstConfirmed, isFalse);
+
+        // Act / Assert
+        final List<Transaction> confirmed =
+            await sut.setGstConfirmed([t.id, t.id], confirmed: true, entityId: tEntityId);
+        expect(confirmed.single.gstConfirmed, isTrue);
+        expect((await edit(t)).gstConfirmed, isTrue);
+        expect((await edit(t, amount: 800)).gstConfirmed, isFalse);
+        await sut.setGstConfirmed([t.id], confirmed: true, entityId: tEntityId);
+        await sut.setGstConfirmed([t.id], confirmed: false, entityId: tEntityId);
+        expect((await sut.findById(t.id, entityId: tEntityId))!.gstConfirmed, isFalse);
+      });
+
+      test('is all or nothing: one with GST, or another entity, changes none', () async {
+        // Arrange
+        final Transaction t = await noGst();
+        final Transaction withGst = await createSingle();
+
+        // Act / Assert
+        await expectLater(
+            () => sut.setGstConfirmed([t.id, withGst.id], confirmed: true, entityId: tEntityId),
+            throwsA(isA<TransactionValidationException>()));
+        await expectLater(
+            () => sut.setGstConfirmed([t.id], confirmed: true, entityId: tOtherEntityId),
+            throwsA(isA<TransactionValidationException>()));
+        expect((await sut.findById(t.id, entityId: tEntityId))!.gstConfirmed, isFalse);
+      });
+
+      test('is kept by a backup and restore', () async {
+        // Arrange
+        final Transaction t = await noGst();
+        await sut.setGstConfirmed([t.id], confirmed: true, entityId: tEntityId);
+        final BackupHandler backups = BackupHandler(
+            pool: pool, crypto: BackupCrypto('test-backup-key-0123456789abcdef'));
+        Request request(String method, [Object? body]) => Request(
+              method,
+              Uri.parse('http://localhost/admin/backup'),
+              body: body,
+              context: {
+                'auth.claims': <String, dynamic>{'https://shedbooks.com/entity_id': tEntityId},
+              },
+            );
+
+        // Act
+        final Response backup = await backups.handleBackup(request('GET'));
+        final List<int> bytes = await backup.read().expand((List<int> c) => c).toList();
+        await sut.setGstConfirmed([t.id], confirmed: false, entityId: tEntityId);
+        final Response restored = await backups.handleRestore(request('POST', bytes));
+
+        // Assert
+        expect(restored.statusCode, 200, reason: await restored.readAsString());
+        expect((await sut.findById(t.id, entityId: tEntityId))!.gstConfirmed, isTrue);
+      });
+
+      test('survives a split being saved again, except on changed lines', () async {
+        // Arrange
+        List<TransactionLine> noGstLines(int second) => [
+              TransactionLine(generalLedgerId: glA, amount: 100, gstAmount: 0),
+              TransactionLine(generalLedgerId: glB, amount: second, gstAmount: 0),
+            ];
+        final List<Transaction> split = await sut.createSplit(
+            entityId: tEntityId,
+            contactId: contactId,
+            transactionType: TransactionType.debit,
+            receiptNumber: 'IT-${++receiptSeq}',
+            transactionDate: tDate,
+            lines: noGstLines(200));
+        final List<String> ids = [for (final Transaction t in split) t.id];
+        await sut.setGstConfirmed(ids, confirmed: true, entityId: tEntityId);
+
+        // Act
+        final List<Transaction> saved = await sut.replaceWithLines(
+            replacedIds: ids,
+            entityId: tEntityId,
+            contactId: contactId,
+            transactionType: TransactionType.debit,
+            receiptNumber: split.first.receiptNumber,
+            transactionDate: tDate,
+            lines: noGstLines(250));
+
+        // Assert
+        expect(saved.map((t) => t.gstConfirmed), [true, false]);
+      });
     });
 
     test('createSplit writes one row per line sharing a split group, in line order', () async {

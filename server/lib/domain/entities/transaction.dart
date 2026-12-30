@@ -97,6 +97,10 @@ class Transaction {
   /// transaction.
   final int? splitLineNo;
 
+  /// Whether somebody has confirmed that this purchase rightly has no GST, so
+  /// the BAS Report no longer queries it.
+  final bool gstConfirmed;
+
   const Transaction({
     required this.id,
     required this.contactId,
@@ -118,6 +122,7 @@ class Transaction {
     this.bankAccountId,
     this.splitGroupId,
     this.splitLineNo,
+    this.gstConfirmed = false,
   });
 
   bool get isDeleted => deletedAt != null;

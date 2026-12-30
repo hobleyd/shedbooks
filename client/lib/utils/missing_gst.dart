@@ -19,7 +19,8 @@ import '../models/contact_entry.dart';
 import '../models/general_ledger_entry.dart';
 import '../models/transaction_entry.dart';
 
-/// Why a purchase may have no GST, judged from its contact as it is now.
+/// Why a purchase with no GST is worth checking, judged from its contact as it
+/// is now.
 enum MissingGstReason {
   /// The contact is GST registered, so GST was probably left out by mistake.
   registered,
@@ -28,34 +29,42 @@ enum MissingGstReason {
   /// reimbursement for something a shop charged GST on.
   person,
 
-  /// A company not marked as GST registered, or a contact that no longer
-  /// exists: right as it is, unless the contact needs correcting.
-  notRegistered,
+  /// Somebody has checked it and confirmed that no GST is right.
+  confirmed,
 }
 
 /// The Money Out transactions in [transactions] that have no GST although
-/// their account normally carries it, grouped by likely reason and oldest
+/// their account normally carries it, whoever they were paid to.
+List<TransactionEntry> purchasesWithoutGst(
+  Iterable<TransactionEntry> transactions,
+  Map<String, GeneralLedgerEntry> accounts,
+) =>
+    transactions
+        .where((t) =>
+            !t.isCredit &&
+            t.gstAmount == 0 &&
+            (accounts[t.generalLedgerId]?.gstApplicable ?? false))
+        .toList();
+
+/// The [purchasesWithoutGst] worth checking, grouped by reason and oldest
 /// first. Reasons with no transactions are left out.
+///
+/// A company that isn't GST registered is never queried: its registration
+/// comes from the ABN lookup, so having no GST is right.
 Map<MissingGstReason, List<TransactionEntry>> findMissingGst({
   required Iterable<TransactionEntry> transactions,
   required Map<String, GeneralLedgerEntry> accounts,
   required Map<String, ContactEntry> contacts,
 }) {
-  MissingGstReason reasonFor(TransactionEntry t) {
+  MissingGstReason? reasonFor(TransactionEntry t) {
     final ContactEntry? contact = contacts[t.contactId];
-    if (contact == null) return MissingGstReason.notRegistered;
-    if (contact.gstRegistered) return MissingGstReason.registered;
-    return contact.contactType == ContactType.person
-        ? MissingGstReason.person
-        : MissingGstReason.notRegistered;
+    if (contact == null) return null;
+    if (!contact.gstRegistered && contact.contactType != ContactType.person) return null;
+    if (t.gstConfirmed) return MissingGstReason.confirmed;
+    return contact.gstRegistered ? MissingGstReason.registered : MissingGstReason.person;
   }
 
-  final List<TransactionEntry> missing = transactions
-      .where((t) =>
-          !t.isCredit &&
-          t.gstAmount == 0 &&
-          (accounts[t.generalLedgerId]?.gstApplicable ?? false))
-      .toList()
+  final List<TransactionEntry> missing = purchasesWithoutGst(transactions, accounts)
     ..sort((a, b) {
       final int byDate = a.transactionDate.compareTo(b.transactionDate);
       return byDate != 0 ? byDate : a.receiptNumber.compareTo(b.receiptNumber);

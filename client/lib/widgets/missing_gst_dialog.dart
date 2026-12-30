@@ -22,8 +22,8 @@ import '../utils/formatters.dart';
 import '../utils/missing_gst.dart';
 
 /// Lists purchases with no GST on accounts that normally carry it, so they
-/// can be checked before a BAS is lodged.
-class MissingGstDialog extends StatelessWidget {
+/// can be checked before a BAS is lodged. Ticking one confirms it is right.
+class MissingGstDialog extends StatefulWidget {
   /// The purchases to check, from [findMissingGst].
   final Map<MissingGstReason, List<TransactionEntry>> groups;
 
@@ -38,6 +38,10 @@ class MissingGstDialog extends StatelessWidget {
   /// Opens a purchase; null when the user can't open Transactions.
   final void Function(TransactionEntry)? onOpen;
 
+  /// Saves whether the purchases rightly have no GST. Returns null, or what
+  /// went wrong. Null when the user can't change transactions.
+  final Future<String?> Function(List<TransactionEntry>, bool confirmed)? onConfirm;
+
   const MissingGstDialog({
     super.key,
     required this.groups,
@@ -46,22 +50,52 @@ class MissingGstDialog extends StatelessWidget {
     required this.contactName,
     required this.accountName,
     this.onOpen,
+    this.onConfirm,
   });
+
+  @override
+  State<MissingGstDialog> createState() => _MissingGstDialogState();
+}
+
+class _MissingGstDialogState extends State<MissingGstDialog> {
+  // Rows stay where they were when the dialog opened, so a slip of the mouse
+  // can be undone on the spot.
+  late final Set<String> _confirmedIds = {
+    for (final TransactionEntry t in widget.groups[MissingGstReason.confirmed] ?? const []) t.id,
+  };
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _confirm(List<TransactionEntry> transactions, bool confirmed) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final String? error = await widget.onConfirm!(transactions, confirmed);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _error = error;
+      if (error != null) return;
+      final Iterable<String> ids = transactions.map((t) => t.id);
+      confirmed ? _confirmedIds.addAll(ids) : _confirmedIds.removeAll(ids.toList());
+    });
+  }
 
   static (String, String) _heading(MissingGstReason reason) => switch (reason) {
         MissingGstReason.registered => (
             'Supplier is GST registered',
-            'GST was probably left out. Check the invoice and correct the payment.',
+            'GST was probably left out. Check the invoice and correct the payment, or '
+                'tick it if the invoice really has no GST.',
           ),
         MissingGstReason.person => (
             'Paid to a person',
             'If it was a reimbursement, edit it, tick Reimbursement and check the '
-                'GST against the receipt. Otherwise \$0.00 is right.',
+                'GST against the receipt. Otherwise \$0.00 is right, so tick it.',
           ),
-        MissingGstReason.notRegistered => (
-            'Supplier not marked as GST registered',
-            '\$0.00 is right unless they do charge GST. If so, correct the contact '
-                'first, then the payment.',
+        MissingGstReason.confirmed => (
+            'Confirmed as correct',
+            'These are no longer queried. Untick one to check it again.',
           ),
       };
 
@@ -75,7 +109,7 @@ class MissingGstDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('Purchases with no GST'),
-          Text(periodLabel, style: text.bodySmall?.copyWith(color: Colors.black54)),
+          Text(widget.periodLabel, style: text.bodySmall?.copyWith(color: Colors.black54)),
         ],
       ),
       content: SizedBox(
@@ -87,10 +121,15 @@ class MissingGstDialog extends StatelessWidget {
             Text(
               'These are coded to accounts that normally include GST. "GST if '
               'included" is what the total would contain if all of it had GST. '
-              'It is a guide, not an amount to claim. Contacts are judged as '
-              'they are set up now.',
+              'It is a guide, not an amount to claim. Tick a purchase to confirm '
+              'that no GST is right, and it won\'t be queried again unless its '
+              'contact, account or amount changes.',
               style: text.bodySmall,
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
             const SizedBox(height: 8),
             _line(
               date: 'Date',
@@ -99,6 +138,7 @@ class MissingGstDialog extends StatelessWidget {
               account: 'GL account',
               total: 'Total',
               gst: 'GST if included',
+              correct: Text('Correct', style: text.labelLarge),
               style: text.labelLarge,
             ),
             const Divider(height: 1),
@@ -106,7 +146,7 @@ class MissingGstDialog extends StatelessWidget {
               child: ListView(
                 children: [
                   for (final MapEntry<MissingGstReason, List<TransactionEntry>> g
-                      in groups.entries) ...[
+                      in widget.groups.entries) ...[
                     _groupHeading(context, g.key, g.value),
                     for (final TransactionEntry t in g.value) ...[
                       _row(t),
@@ -132,12 +172,14 @@ class MissingGstDialog extends StatelessWidget {
       BuildContext context, MissingGstReason reason, List<TransactionEntry> transactions) {
     final TextTheme text = Theme.of(context).textTheme;
     final (String title, String advice) = _heading(reason);
-    final int gst = transactions.fold(0, (s, t) => s + gstWithin(t.totalAmount, gstRate));
+    final List<TransactionEntry> open =
+        transactions.where((t) => !_confirmedIds.contains(t.id)).toList();
+    final int gst = open.fold(0, (s, t) => s + gstWithin(t.totalAmount, widget.gstRate));
     return Container(
       width: double.infinity,
       color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(80),
       margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.fromLTRB(4, 8, 30, 8),
+      padding: const EdgeInsets.fromLTRB(4, 8, 30 + _correctWidth, 8),
       child: Row(
         children: [
           Expanded(
@@ -150,28 +192,48 @@ class MissingGstDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 16),
-          Text(Formatters.formatCents(gst), style: text.titleSmall),
+          if (widget.onConfirm != null &&
+              reason != MissingGstReason.confirmed &&
+              open.length > 1) ...[
+            TextButton(
+              onPressed: _saving ? null : () => _confirm(open, true),
+              child: Text('Confirm all ${open.length}'),
+            ),
+            const SizedBox(width: 16),
+          ],
+          if (open.isNotEmpty) Text(Formatters.formatCents(gst), style: text.titleSmall),
         ],
       ),
     );
   }
 
   Widget _row(TransactionEntry t) {
+    final bool confirmed = _confirmedIds.contains(t.id);
     final Widget line = _line(
       date: _formatDate(t.transactionDate),
       receipt: t.receiptNumber,
-      contact: contactName(t),
-      account: accountName(t),
+      contact: widget.contactName(t),
+      account: widget.accountName(t),
       total: Formatters.formatCents(t.totalAmount),
-      gst: Formatters.formatCents(gstWithin(t.totalAmount, gstRate)),
-      showArrow: onOpen != null,
+      gst: Formatters.formatCents(gstWithin(t.totalAmount, widget.gstRate)),
+      correct: Tooltip(
+        message: confirmed ? 'Check this again' : 'No GST is right',
+        child: Checkbox(
+          value: confirmed,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onChanged: widget.onConfirm == null || _saving
+              ? null
+              : (bool? v) => _confirm([t], v ?? false),
+        ),
+      ),
+      showArrow: widget.onOpen != null,
     );
-    if (onOpen == null) return line;
-    return Tooltip(
-      message: 'Open in Transactions',
-      child: InkWell(onTap: () => onOpen!(t), child: line),
-    );
+    if (widget.onOpen == null) return line;
+    return InkWell(onTap: () => widget.onOpen!(t), child: line);
   }
+
+  static const double _correctWidth = 72;
 
   static Widget _line({
     required String date,
@@ -180,6 +242,7 @@ class MissingGstDialog extends StatelessWidget {
     required String account,
     required String total,
     required String gst,
+    required Widget correct,
     TextStyle? style,
     bool showArrow = false,
   }) {
@@ -188,7 +251,6 @@ class MissingGstDialog extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(width: 96, child: Text(date, style: style)),
           SizedBox(width: 100, child: Text(receipt, style: style)),
@@ -199,6 +261,7 @@ class MissingGstDialog extends StatelessWidget {
               width: 110, child: Text(total, style: amountStyle, textAlign: TextAlign.right)),
           SizedBox(
               width: 130, child: Text(gst, style: amountStyle, textAlign: TextAlign.right)),
+          SizedBox(width: _correctWidth, child: Center(child: correct)),
           SizedBox(
             width: 26,
             child: showArrow

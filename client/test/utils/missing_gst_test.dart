@@ -5,7 +5,8 @@ import 'package:shedbooks_client/models/transaction_entry.dart';
 import 'package:shedbooks_client/utils/missing_gst.dart';
 
 TransactionEntry _t(String id, String contact,
-        {String gl = 'gst', int gst = 0, String type = 'debit', String date = '2026-09-15'}) =>
+        {String gl = 'gst', int gst = 0, String type = 'debit', String date = '2026-09-15',
+        bool confirmed = false}) =>
     TransactionEntry(
       id: id,
       contactId: contact,
@@ -17,6 +18,7 @@ TransactionEntry _t(String id, String contact,
       gstAmount: gst,
       totalAmount: 1100,
       transactionDate: date,
+      gstConfirmed: confirmed,
     );
 
 void main() {
@@ -41,7 +43,7 @@ void main() {
       findMissingGst(transactions: transactions, accounts: accounts, contacts: contacts)
           .map((reason, group) => MapEntry(reason, [for (final t in group) t.id]));
 
-  test('groups purchases with no GST by contact, oldest first', () {
+  test('groups by contact, oldest first, skipping unregistered companies', () {
     final Map<MissingGstReason, List<String>> found = find([
       _t('late', 'reg', date: '2026-09-20'),
       _t('early', 'reg', date: '2026-09-01'),
@@ -53,7 +55,13 @@ void main() {
     expect(found, {
       MissingGstReason.registered: ['early', 'late'],
       MissingGstReason.person: ['person'],
-      MissingGstReason.notRegistered: ['company', 'gone'],
+    });
+  });
+
+  test('sets confirmed purchases apart', () {
+    expect(find([_t('done', 'reg', confirmed: true), _t('open', 'per')]), {
+      MissingGstReason.person: ['open'],
+      MissingGstReason.confirmed: ['done'],
     });
   });
 

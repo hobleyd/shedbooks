@@ -15,6 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdf/pdf.dart';
@@ -28,6 +30,7 @@ import '../models/entity_details.dart';
 import '../models/general_ledger_entry.dart';
 import '../models/permission_page.dart';
 import '../models/transaction_entry.dart';
+import '../services/api_client.dart';
 import '../services/permission_service.dart';
 import '../services/reference_data_cache.dart';
 import '../utils/formatters.dart';
@@ -552,37 +555,93 @@ class _BasReportScreenState extends State<BasReportScreen> {
     );
   }
 
-  /// Points out purchases with no GST on accounts that normally carry it.
-  /// Takes no space when there are none.
+  /// Points out purchases with no GST that need checking. Once they have all
+  /// been confirmed, only a quiet link to review them is left. Takes no space
+  /// when there are none.
   Widget _buildMissingGstNotice(List<TransactionEntry> txns) {
-    final bool contactsFailed = _cache.contactsStatus == LoadStatus.error;
+    if (_cache.contactsStatus == LoadStatus.error) {
+      // Which of them need checking depends on who they were paid to.
+      if (purchasesWithoutGst(txns, _glMap).every((t) => t.gstConfirmed)) {
+        return const SizedBox.shrink();
+      }
+      return _missingGstTile(
+        title: "Purchases with no GST couldn't be checked",
+        detail: "Contacts couldn't be loaded. Refresh to try again.",
+      );
+    }
+
     final Map<MissingGstReason, List<TransactionEntry>> groups =
         findMissingGst(transactions: txns, accounts: _glMap, contacts: _contactMap);
-    if (groups.isEmpty) return const SizedBox.shrink();
+    int countOf(MissingGstReason reason) => groups[reason]?.length ?? 0;
+    final int likely = countOf(MissingGstReason.registered);
+    final int confirmed = countOf(MissingGstReason.confirmed);
+    final int count = likely + countOf(MissingGstReason.person);
 
-    final int count = groups.values.fold(0, (s, g) => s + g.length);
-    final int likely = groups[MissingGstReason.registered]?.length ?? 0;
-    final String detail = contactsFailed
-        ? "Contacts couldn't be loaded. Refresh to check these."
-        : likely == 0
-            ? 'None are from GST registered suppliers, so \$0.00 may be right.'
-            : '$likely ${likely == 1 ? 'is' : 'are'} from GST registered '
-                'suppliers, so GST was probably left out.';
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: likely > 0 && !contactsFailed ? Colors.orange.shade50 : Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(8),
-        child: ListTile(
-          leading: Icon(Icons.rule, color: Colors.orange.shade800),
-          title: Text(
-              '$count purchase${count == 1 ? ' has' : 's have'} no GST recorded'),
-          subtitle: Text(detail),
-          trailing: contactsFailed ? null : const Icon(Icons.chevron_right),
-          onTap: contactsFailed ? null : () => _showMissingGst(groups),
+    if (count == 0) {
+      if (confirmed == 0) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: TextButton.icon(
+          onPressed: () => _showMissingGst(groups),
+          icon: const Icon(Icons.check, size: 18),
+          label: Text(
+              '$confirmed purchase${confirmed == 1 ? '' : 's'} with no GST confirmed as correct'),
         ),
-      ),
+      );
+    }
+    return _missingGstTile(
+      title: '$count purchase${count == 1 ? ' has' : 's have'} no GST recorded',
+      detail: likely == 0
+          ? 'All were paid to people, so \$0.00 is right unless they were reimbursements.'
+          : '$likely ${likely == 1 ? 'is' : 'are'} from GST registered '
+              'suppliers, so GST was probably left out.',
+      urgent: likely > 0,
+      onTap: () => _showMissingGst(groups),
     );
+  }
+
+  Widget _missingGstTile({
+    required String title,
+    required String detail,
+    bool urgent = false,
+    VoidCallback? onTap,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Material(
+          color: urgent ? Colors.orange.shade50 : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(8),
+          child: ListTile(
+            leading: Icon(Icons.rule, color: Colors.orange.shade800),
+            title: Text(title),
+            subtitle: Text(detail),
+            trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+            onTap: onTap,
+          ),
+        ),
+      );
+
+  /// Saves whether [transactions] rightly have no GST. Returns null, or what
+  /// went wrong.
+  Future<String?> _confirmNoGst(
+      ApiClient client, List<TransactionEntry> transactions, bool confirmed) async {
+    try {
+      final res = await client.put(
+        '/transactions/gst-confirmation',
+        jsonEncode({
+          'transactionIds': [for (final TransactionEntry t in transactions) t.id],
+          'confirmed': confirmed,
+        }),
+      );
+      if (res.statusCode == 204) return null;
+      String message = 'Saving failed (${res.statusCode})';
+      try {
+        message = (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String? ?? message;
+      } catch (_) {}
+      return message;
+    } catch (e) {
+      return 'Saving failed: $e';
+    }
   }
 
   Future<void> _showMissingGst(
@@ -592,11 +651,15 @@ class _BasReportScreenState extends State<BasReportScreen> {
     final Map<String, ContactEntry> contacts = _contactMap;
     final Map<String, GeneralLedgerEntry> accounts = _glMap;
     final List<GeneralLedgerEntry> glEntries = _glEntries;
-    final bool canOpen =
-        context.read<PermissionService>().canReadPage(PermissionPage.transactions);
+    final ReferenceDataCache cache = _cache;
+    final ApiClient client = context.read<ApiClient>();
+    final PermissionService permissions = context.read<PermissionService>();
+    final bool canOpen = permissions.canReadPage(PermissionPage.transactions);
+    final bool canConfirm = permissions.canWritePage(PermissionPage.transactions);
+    bool changed = false;
     // The last day of the quarter; 10% if no rate is set up, as on the form.
     final double rate =
-        (await _cache.fetchEffectiveGstRate(DateTime(_year, _quarter * 3 + 1, 0)))?.rate ??
+        (await cache.fetchEffectiveGstRate(DateTime(_year, _quarter * 3 + 1, 0)))?.rate ??
             0.10;
     if (!mounted) return;
 
@@ -608,6 +671,14 @@ class _BasReportScreenState extends State<BasReportScreen> {
         gstRate: rate,
         contactName: (t) => contacts[t.contactId]?.name ?? '—',
         accountName: (t) => buildGlPath(glEntries, t.generalLedgerId),
+        onConfirm: !canConfirm
+            ? null
+            : (transactions, confirmed) async {
+                final String? error = await _confirmNoGst(client, transactions, confirmed);
+                // Even a refused save means the loaded list is out of date.
+                changed = true;
+                return error;
+              },
         onOpen: !canOpen
             ? null
             : (t) {
@@ -626,6 +697,7 @@ class _BasReportScreenState extends State<BasReportScreen> {
               },
       ),
     );
+    if (changed) await cache.refreshTransactions();
   }
 
   Widget _buildIdentityCard() {

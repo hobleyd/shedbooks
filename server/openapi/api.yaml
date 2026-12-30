@@ -197,6 +197,9 @@ components:
           type: integer
           minimum: 1
           description: 1-based position of this row within its split. Absent for an ordinary transaction.
+        gstConfirmed:
+          type: boolean
+          description: Whether somebody confirmed that this purchase rightly has no GST. Cleared when its contact, account, amount, GST or direction changes
 
     TransactionLine:
       type: object
@@ -1810,6 +1813,46 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorised
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /transactions/gst-confirmation:
+    put:
+      summary: Confirm that purchases rightly have no GST
+      description: >
+        Stops the BAS Report querying them; `confirmed` false takes it back.
+        Applies to all the given transactions or none.
+      operationId: confirmNoGst
+      tags: [Transaction]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transactionIds, confirmed]
+              properties:
+                transactionIds:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    format: uuid
+                confirmed:
+                  type: boolean
+      responses:
+        '204':
+          description: Saved
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: One of them is not an active Money-Out transaction without GST
           content:
             application/json:
               schema:

@@ -35,7 +35,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
     id, contact_id, general_ledger_id, amount, gst_amount,
     transaction_type::text, receipt_number, payment_reference, description, transaction_date,
     created_at, updated_at, deleted_at, bank_matched, is_cash, payment_method,
-    aba_batch_name, bank_account_id, split_group_id, split_line_no''';
+    aba_batch_name, bank_account_id, split_group_id, split_line_no, gst_confirmed''';
 
   @override
   Future<Transaction> create({
@@ -129,8 +129,9 @@ class PostgresTransactionRepository implements ITransactionRepository {
   }) async {
     try {
       return await _pool.runTx((tx) async {
+        final List<Transaction> confirmedRows = [];
         for (final id in replacedIds) {
-          await tx.execute(
+          final Result replaced = await tx.execute(
             Sql.named('''
               UPDATE transactions
               SET deleted_at = NOW(),
@@ -138,9 +139,13 @@ class PostgresTransactionRepository implements ITransactionRepository {
               WHERE id = @id::uuid
                 AND entity_id = @entityId
                 AND deleted_at IS NULL
+              RETURNING $_columns
             '''),
             parameters: {'id': id, 'entityId': entityId},
           );
+          confirmedRows.addAll(replaced
+              .map((ResultRow row) => _mapRow(row.toColumnMap()))
+              .where((Transaction t) => t.gstConfirmed));
         }
         return _insertLines(
           tx,
@@ -156,6 +161,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
           abaBatchName: abaBatchName,
           bankAccountId: bankAccountId,
           lines: lines,
+          confirmedRows: confirmedRows,
         );
       });
     } on ServerException catch (e) {
@@ -200,7 +206,8 @@ class PostgresTransactionRepository implements ITransactionRepository {
 
   /// Inserts [lines] as transaction rows on [session]. More than one line is
   /// written as a split sharing a new split group id; a single line is
-  /// written as an ordinary transaction.
+  /// written as an ordinary transaction. A line that repeats one of
+  /// [confirmedRows] keeps its GST confirmation.
   Future<List<Transaction>> _insertLines(
     Session session, {
     required String entityId,
@@ -215,6 +222,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
     String? abaBatchName,
     String? bankAccountId,
     required List<TransactionLine> lines,
+    List<Transaction> confirmedRows = const [],
   }) async {
     final String? splitGroupId = lines.length > 1 ? _uuid.v4() : null;
     final List<Transaction> created = [];
@@ -239,6 +247,12 @@ class PostgresTransactionRepository implements ITransactionRepository {
         bankAccountId: bankAccountId,
         splitGroupId: splitGroupId,
         splitLineNo: splitGroupId == null ? null : i + 1,
+        gstConfirmed: confirmedRows.any((t) =>
+            t.contactId == contactId &&
+            t.transactionType == transactionType &&
+            t.generalLedgerId == line.generalLedgerId &&
+            t.amount == line.amount &&
+            t.gstAmount == line.gstAmount),
       ));
     }
     return created;
@@ -265,6 +279,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
     String? bankAccountId,
     String? splitGroupId,
     int? splitLineNo,
+    bool gstConfirmed = false,
   }) async {
     final result = await session.execute(
       Sql.named('''
@@ -272,7 +287,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
           id, entity_id, contact_id, general_ledger_id, amount, gst_amount,
           transaction_type, receipt_number, payment_reference, description, transaction_date,
           is_cash, payment_method, bank_matched, aba_batch_name, bank_account_id,
-          split_group_id, split_line_no
+          split_group_id, split_line_no, gst_confirmed
         )
         VALUES (
           @id::uuid, @entityId::text, @contactId::uuid, @generalLedgerId::uuid,
@@ -281,7 +296,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
           @isCash, @paymentMethod, @bankMatched, @abaBatchName,
           (SELECT id FROM bank_accounts
            WHERE id = @bankAccountId::uuid AND entity_id = @entityId::text AND deleted_at IS NULL),
-          @splitGroupId::uuid, @splitLineNo
+          @splitGroupId::uuid, @splitLineNo, @gstConfirmed
         )
         RETURNING $_columns
       '''),
@@ -304,6 +319,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
         'bankAccountId': bankAccountId,
         'splitGroupId': splitGroupId,
         'splitLineNo': splitLineNo,
+        'gstConfirmed': gstConfirmed,
       },
     );
     return _mapRow(result.first.toColumnMap());
@@ -317,7 +333,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
           id, contact_id, general_ledger_id, amount, gst_amount,
           transaction_type::text, receipt_number, payment_reference, description, transaction_date,
           created_at, updated_at, deleted_at, bank_matched, is_cash, payment_method,
-          aba_batch_name, bank_account_id, split_group_id, split_line_no
+          aba_batch_name, bank_account_id, split_group_id, split_line_no, gst_confirmed
         FROM transactions
         WHERE id = @id::uuid
           AND entity_id = @entityId
@@ -338,7 +354,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
           id, contact_id, general_ledger_id, amount, gst_amount,
           transaction_type::text, receipt_number, payment_reference, description, transaction_date,
           created_at, updated_at, deleted_at, bank_matched, is_cash, payment_method,
-          aba_batch_name, bank_account_id, split_group_id, split_line_no
+          aba_batch_name, bank_account_id, split_group_id, split_line_no, gst_confirmed
         FROM transactions
         WHERE entity_id = @entityId
           AND deleted_at IS NULL
@@ -386,6 +402,13 @@ class PostgresTransactionRepository implements ITransactionRepository {
               bank_matched      = @bankMatched,
               bank_account_id   = (SELECT id FROM bank_accounts
                                     WHERE id = @bankAccountId::uuid AND entity_id = @entityId::text AND deleted_at IS NULL),
+              -- A confirmation only holds for what was confirmed.
+              gst_confirmed     = gst_confirmed
+                                  AND contact_id = @contactId::uuid
+                                  AND general_ledger_id = @generalLedgerId::uuid
+                                  AND amount = @amount
+                                  AND gst_amount = @gstAmount
+                                  AND transaction_type = @transactionType::transaction_type,
               updated_at        = NOW()
           WHERE id = @id::uuid
             AND entity_id = @entityId::text
@@ -394,7 +417,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
             id, contact_id, general_ledger_id, amount, gst_amount,
             transaction_type::text, receipt_number, payment_reference, description, transaction_date,
             created_at, updated_at, deleted_at, bank_matched, is_cash, payment_method,
-            aba_batch_name, bank_account_id, split_group_id, split_line_no
+            aba_batch_name, bank_account_id, split_group_id, split_line_no, gst_confirmed
         '''),
         parameters: {
           'id': id,
@@ -544,6 +567,7 @@ class PostgresTransactionRepository implements ITransactionRepository {
       bankAccountId: row['bank_account_id']?.toString(),
       splitGroupId: row['split_group_id']?.toString(),
       splitLineNo: row['split_line_no'] as int?,
+      gstConfirmed: row['gst_confirmed'] as bool,
     );
   }
 
@@ -573,4 +597,36 @@ class PostgresTransactionRepository implements ITransactionRepository {
     });
   }
 
+  /// Parameters: @ids — comma-separated transaction ids; @confirmed — the new
+  /// state; @entityId — the authenticated entity.
+  @override
+  Future<List<Transaction>> setGstConfirmed(
+    List<String> ids, {
+    required bool confirmed,
+    required String entityId,
+  }) {
+    final Set<String> unique = ids.map((String id) => id.toLowerCase()).toSet();
+    return _pool.runTx((TxSession tx) async {
+      final Result result = await tx.execute(
+        Sql.named('''
+          UPDATE transactions
+          SET gst_confirmed = @confirmed,
+              updated_at    = NOW()
+          WHERE id = ANY(string_to_array(@ids, ',')::uuid[])
+            AND entity_id = @entityId
+            AND deleted_at IS NULL
+            AND transaction_type = 'debit'
+            AND gst_amount = 0
+          RETURNING $_columns
+        '''),
+        parameters: {'ids': unique.join(','), 'confirmed': confirmed, 'entityId': entityId},
+      );
+      if (result.length != unique.length) {
+        throw const TransactionValidationException(
+          'A payment was changed or deleted since this list was loaded. Refresh and try again.',
+        );
+      }
+      return result.map((ResultRow row) => _mapRow(row.toColumnMap())).toList();
+    });
+  }
 }

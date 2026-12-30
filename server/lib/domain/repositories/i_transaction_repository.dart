@@ -146,4 +146,15 @@ abstract interface class ITransactionRepository {
     required String entityId,
   });
 
+  /// Records whether the Money-Out transactions in [ids] rightly have no GST,
+  /// and returns them. Applies to exactly the given rows, not to the other
+  /// lines of a split, since each line has its own account and GST.
+  ///
+  /// Throws [TransactionValidationException], changing nothing, if any of
+  /// them is not an active Money-Out row without GST within [entityId].
+  Future<List<Transaction>> setGstConfirmed(
+    List<String> ids, {
+    required bool confirmed,
+    required String entityId,
+  });
 }

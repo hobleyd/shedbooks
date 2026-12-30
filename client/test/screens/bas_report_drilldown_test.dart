@@ -61,11 +61,15 @@ void main() {
   /// Purchases the server returns as well as the usual transactions.
   List<Map<String, dynamic>> extra = [];
 
+  /// Confirmations sent to the server.
+  List<Object?> confirmations = [];
+
   /// What /transactions was opened with.
   Object? opened;
 
   setUp(() {
     extra = [];
+    confirmations = [];
     opened = null;
   });
 
@@ -75,6 +79,15 @@ void main() {
     final String d = dateInPreviousQuarter();
     mock = MockClient((http.Request req) async {
       switch (req.url.path) {
+        case '/transactions/gst-confirmation':
+          final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+          confirmations.add(body);
+          for (final Map<String, dynamic> t in extra) {
+            if ((body['transactionIds'] as List).contains(t['id'])) {
+              t['gstConfirmed'] = body['confirmed'];
+            }
+          }
+          return http.Response('', 204);
         case '/transactions':
           return http.Response(
               jsonEncode([
@@ -139,6 +152,7 @@ void main() {
       await tester.runAsync(permissions.refresh);
       await tester.pumpWidget(MultiProvider(
         providers: [
+          Provider<ApiClient>.value(value: api),
           ChangeNotifierProvider<ReferenceDataCache>.value(value: cache),
           ChangeNotifierProvider<PermissionService>.value(value: permissions),
         ],
@@ -261,6 +275,84 @@ void main() {
       expect(filter.glIds, {'gst'});
       expect(filter.moneyOut, isTrue);
       expect(filter.year, int.parse(dateInPreviousQuarter().substring(0, 4)));
+    });
+
+    testWidgets('confirming them stops the warning, and it can be taken back',
+        (WidgetTester tester) async {
+      // Arrange
+      final String d = dateInPreviousQuarter();
+      extra = [
+        txn('t5', 'debit', 'gst', 0, 1100, 'P-002', d),
+        txn('t6', 'debit', 'gst', 0, 2200, 'P-003', d),
+      ];
+      await pumpScreen(tester);
+      Future<void> settle() async {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pumpAndSettle();
+      }
+
+      await http.runWithClient(() async {
+        // Act
+        await tester.tap(find.text('2 purchases have no GST recorded'));
+        await settle();
+        await tester.tap(find.byType(Checkbox).first);
+        await settle();
+        await tester.tap(find.byType(Checkbox).last);
+        await settle();
+        await tester.tap(find.text('Close'));
+        await settle();
+
+        // Assert
+        expect(confirmations, [
+          {
+            'transactionIds': ['t5'],
+            'confirmed': true,
+          },
+          {
+            'transactionIds': ['t6'],
+            'confirmed': true,
+          },
+        ]);
+        expect(find.textContaining('no GST recorded'), findsNothing);
+
+        // Act
+        await tester.tap(find.text('2 purchases with no GST confirmed as correct'));
+        await settle();
+        await tester.tap(find.byType(Checkbox).first);
+        await settle();
+        await tester.tap(find.text('Close'));
+        await settle();
+
+        // Assert
+        expect(find.text('1 purchase has no GST recorded'), findsOneWidget);
+      }, () => mock);
+    });
+
+    testWidgets('Confirm all confirms a whole group at once', (WidgetTester tester) async {
+      // Arrange
+      final String d = dateInPreviousQuarter();
+      extra = [
+        txn('t5', 'debit', 'gst', 0, 1100, 'P-002', d),
+        txn('t6', 'debit', 'gst', 0, 2200, 'P-003', d),
+      ];
+      await pumpScreen(tester);
+
+      // Act
+      await http.runWithClient(() async {
+        for (final String label in ['2 purchases have no GST recorded', 'Confirm all 2']) {
+          await tester.tap(find.text(label));
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pumpAndSettle();
+        }
+      }, () => mock);
+
+      // Assert
+      expect(confirmations.single, {
+        'transactionIds': ['t5', 't6'],
+        'confirmed': true,
+      });
+      expect(tester.widgetList<Checkbox>(find.byType(Checkbox)).map((c) => c.value),
+          everyElement(isTrue));
     });
 
     testWidgets('drops one corrected on another screen', (WidgetTester tester) async {

@@ -45,6 +45,10 @@ class TransactionEntry {
   /// 1-based position of this row within its split; null when not split.
   final int? splitLineNo;
 
+  /// Whether somebody confirmed that this purchase rightly has no GST, so the
+  /// BAS Report stops querying it.
+  final bool gstConfirmed;
+
   const TransactionEntry({
     required this.id,
     required this.contactId,
@@ -64,6 +68,7 @@ class TransactionEntry {
     this.bankAccountId,
     this.splitGroupId,
     this.splitLineNo,
+    this.gstConfirmed = false,
   });
 
   factory TransactionEntry.fromJson(Map<String, dynamic> json) => TransactionEntry(
@@ -85,6 +90,7 @@ class TransactionEntry {
         bankAccountId: json['bankAccountId'] as String?,
         splitGroupId: json['splitGroupId'] as String?,
         splitLineNo: json['splitLineNo'] as int?,
+        gstConfirmed: (json['gstConfirmed'] as bool?) ?? false,
       );
 
   bool get isCredit => transactionType == 'credit';
@@ -119,5 +125,6 @@ class TransactionEntry {
         bankAccountId: bankAccountId ?? this.bankAccountId,
         splitGroupId: splitGroupId,
         splitLineNo: splitLineNo,
+        gstConfirmed: gstConfirmed,
       );
 }

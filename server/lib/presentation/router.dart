@@ -136,6 +136,7 @@ import '../application/locked_month/list_locked_months_use_case.dart';
 import '../application/locked_month/lock_month_use_case.dart';
 import '../application/locked_month/unlock_month_use_case.dart';
 import '../application/transaction/bank_match_transactions_use_case.dart';
+import '../application/transaction/confirm_no_gst_use_case.dart';
 import '../application/transaction/create_split_transaction_use_case.dart';
 import '../application/transaction/create_transaction_use_case.dart';
 import '../application/transaction/delete_transaction_use_case.dart';
@@ -283,6 +284,7 @@ Handler buildRouter({
     delete: DeleteTransactionUseCase(transactionRepository, lockedMonthRepository),
     bankMatch: BankMatchTransactionsUseCase(transactionRepository, lockedMonthRepository),
     stampAbaBatch: StampAbaBatchUseCase(transactionRepository),
+    confirmNoGst: ConfirmNoGstUseCase(transactionRepository),
     getContact: GetContactUseCase(contactRepository),
     getGeneralLedger: GetGeneralLedgerUseCase(generalLedgerRepository),
   );
@@ -734,6 +736,8 @@ Router _transactionRouter(TransactionHandler h, CashflowManagerMappingHandler cf
     ..post('/', _page(permissions, page, PermissionAccess.write, h.handleCreate))
     // Fixed paths must be registered before /<id> to avoid being shadowed.
     ..post('/bank-match', _page(permissions, page, PermissionAccess.write, h.handleBankMatch))
+    ..put('/gst-confirmation',
+        _page(permissions, page, PermissionAccess.write, h.handleConfirmNoGst))
     ..post('/aba-batch',
         _action(permissions, PermissionAction.transactionsBankUpload, h.handleStampAbaBatch))
     ..get('/<id>', _pageId(permissions, page, PermissionAccess.read, h.handleGet))

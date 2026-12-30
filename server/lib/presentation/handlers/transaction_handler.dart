@@ -18,11 +18,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:shelf/shelf.dart';
+import 'package:uuid/uuid.dart';
 import '../request_identity.dart';
 
 import '../../application/contact/get_contact_use_case.dart';
 import '../../application/general_ledger/get_general_ledger_use_case.dart';
 import '../../application/transaction/bank_match_transactions_use_case.dart';
+import '../../application/transaction/confirm_no_gst_use_case.dart';
 import '../../application/transaction/create_split_transaction_use_case.dart';
 import '../../application/transaction/create_transaction_use_case.dart';
 import '../../application/transaction/delete_transaction_use_case.dart';
@@ -54,6 +56,7 @@ class TransactionHandler {
   final DeleteTransactionUseCase _delete;
   final BankMatchTransactionsUseCase _bankMatch;
   final StampAbaBatchUseCase _stampAbaBatch;
+  final ConfirmNoGstUseCase _confirmNoGst;
   final GetContactUseCase _getContact;
   final GetGeneralLedgerUseCase _getGeneralLedger;
 
@@ -67,6 +70,7 @@ class TransactionHandler {
     required DeleteTransactionUseCase delete,
     required BankMatchTransactionsUseCase bankMatch,
     required StampAbaBatchUseCase stampAbaBatch,
+    required ConfirmNoGstUseCase confirmNoGst,
     required GetContactUseCase getContact,
     required GetGeneralLedgerUseCase getGeneralLedger,
   })  : _create = create,
@@ -78,6 +82,7 @@ class TransactionHandler {
         _delete = delete,
         _bankMatch = bankMatch,
         _stampAbaBatch = stampAbaBatch,
+        _confirmNoGst = confirmNoGst,
         _getContact = getContact,
         _getGeneralLedger = getGeneralLedger;
 
@@ -427,6 +432,57 @@ class TransactionHandler {
     });
 
     return Response(204);
+  }
+
+  /// PUT /transactions/gst-confirmation
+  ///
+  /// Body: `{ "transactionIds": ["<uuid>", ...], "confirmed": true }`
+  ///
+  /// Records that purchases with no GST are right (or, with false, takes it
+  /// back), so the BAS Report stops querying them.
+  Future<Response> handleConfirmNoGst(Request request) async {
+    final String? entityId = _entityId(request);
+    if (entityId == null) return _orgRequired();
+
+    final Object? ids;
+    final Object? confirmed;
+    try {
+      final Map<String, dynamic> json =
+          jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+      ids = json['transactionIds'];
+      confirmed = json['confirmed'];
+    } catch (_) {
+      return _badRequest('Request body must be valid JSON');
+    }
+    if (ids is! List ||
+        ids.isEmpty ||
+        !ids.every((id) => id is String && Uuid.isValidUUID(fromString: id))) {
+      return _badRequest('transactionIds must be a non-empty list of UUIDs');
+    }
+    if (confirmed is! bool) return _badRequest('confirmed must be true or false');
+
+    try {
+      final List<Transaction> updated = await _confirmNoGst.execute(
+        ids: ids.cast<String>(),
+        confirmed: confirmed,
+        entityId: entityId,
+      );
+      _auditChanges(request)?.set({
+        'gstConfirmed': confirmed,
+        'transactions': [
+          for (final Transaction t in updated)
+            {
+              'id': t.id,
+              'receiptNumber': t.receiptNumber,
+              'date': t.transactionDate.toIso8601String().substring(0, 10),
+              'amountCents': t.totalAmount,
+            },
+        ],
+      });
+      return Response(204);
+    } on TransactionValidationException catch (e) {
+      return Response(409, body: jsonEncode({'error': e.message}), headers: _jsonHeaders);
+    }
   }
 
   static String? _entityId(Request request) => resolveEntityId(request);
