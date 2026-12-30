@@ -1270,6 +1270,45 @@ class _MembershipScreenState extends State<MembershipScreen> {
   /// Opens the browser print dialog with a contact list of every saved
   /// member (names, phone and emergency contact). Uses saved values, not
   /// unsaved edits in progress.
+  /// Copies the email addresses of everybody shown as overdue, separated by
+  /// semicolons so they can be pasted into an email's Bcc field.
+  Future<void> _copyUnpaidEmails() async {
+    final DateTime now = DateTime.now();
+    final (:List<String> addresses, :List<String> withoutEmail) = collectEmails([
+      for (final _MemberRow r in _rows)
+        if (r.id != null && r.isOverdue(now))
+          (
+            name: '${r.firstNameCtrl.text} ${r.lastNameCtrl.text}'.trim(),
+            email: r.emailCtrl.text,
+          ),
+    ]);
+
+    final List<String> message = [];
+    if (addresses.isEmpty && withoutEmail.isEmpty) {
+      message.add('Everybody has paid for ${now.year}.');
+    } else if (addresses.isEmpty) {
+      message.add('Nothing copied.');
+    } else {
+      try {
+        await Clipboard.setData(ClipboardData(text: addresses.join('; ')));
+        message.add('Copied ${addresses.length} email '
+            'address${addresses.length == 1 ? '' : 'es'}.');
+      } catch (e) {
+        message.add('Copying failed: $e');
+      }
+    }
+    if (withoutEmail.isNotEmpty) {
+      final int more = withoutEmail.length - 5;
+      message.add('Unpaid with no email address: ${withoutEmail.take(5).join(', ')}'
+          '${more > 0 ? ' and $more more' : ''}.');
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message.join(' ')),
+      duration: Duration(seconds: withoutEmail.isEmpty ? 4 : 10),
+    ));
+  }
+
   Future<void> _generateContactsPdf() async {
     final ReferenceDataCache cache = context.read<ReferenceDataCache>();
     await cache.refreshEntityDetails();
@@ -1332,6 +1371,10 @@ class _MembershipScreenState extends State<MembershipScreen> {
             onImport: canEdit ? _importFromXlsx : null,
             onRefresh: _loading ? null : _load,
             onPdf: _loading || _error != null ? null : _generateContactsPdf,
+            // Without the payments, people who have paid would be included.
+            onCopyUnpaidEmails: _loading || _error != null || _paymentsError != null
+                ? null
+                : _copyUnpaidEmails,
             showSyncO365: permissions.canPerform(PermissionAction.membersSyncO365),
             onSyncO365: _syncingO365 ? null : _syncToO365,
             syncingO365: _syncingO365,
@@ -1506,6 +1549,7 @@ class _Toolbar extends StatelessWidget {
   final VoidCallback? onImport;
   final VoidCallback? onRefresh;
   final VoidCallback? onPdf;
+  final VoidCallback? onCopyUnpaidEmails;
   final bool showSyncO365;
   final VoidCallback? onSyncO365;
   final bool syncingO365;
@@ -1514,6 +1558,7 @@ class _Toolbar extends StatelessWidget {
     this.onImport,
     this.onRefresh,
     this.onPdf,
+    this.onCopyUnpaidEmails,
     this.showSyncO365 = false,
     this.onSyncO365,
     this.syncingO365 = false,
@@ -1534,6 +1579,16 @@ class _Toolbar extends StatelessWidget {
               tooltip: 'Refresh',
               onPressed: onRefresh,
             ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Copy the email addresses of members who haven\'t paid for '
+                '${DateTime.now().year}',
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.copy_outlined),
+              label: const Text('Unpaid emails'),
+              onPressed: onCopyUnpaidEmails,
+            ),
+          ),
           const SizedBox(width: 8),
           OutlinedButton.icon(
             icon: const Icon(Icons.picture_as_pdf_outlined),

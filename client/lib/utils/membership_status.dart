@@ -51,3 +51,22 @@ bool isMembershipOverdue(String effectiveStatus, DateTime now) {
   final int? year = int.tryParse(effectiveStatus);
   return year == null || year < now.year;
 }
+
+/// The usable email addresses of [members], and the names of those without
+/// one. Placeholder text such as "N/A" doesn't count as an address, a field
+/// may hold several, and an address shared by a household is listed once.
+({List<String> addresses, List<String> withoutEmail}) collectEmails(
+  Iterable<({String name, String email})> members,
+) {
+  final RegExp address = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+  final Map<String, String> addresses = {};
+  final List<String> withoutEmail = [];
+  for (final ({String name, String email}) m in members) {
+    final List<String> own = m.email.split(RegExp(r'[\s;,]+')).where(address.hasMatch).toList();
+    if (own.isEmpty) withoutEmail.add(m.name);
+    for (final String a in own) {
+      addresses.putIfAbsent(a.toLowerCase(), () => a);
+    }
+  }
+  return (addresses: addresses.values.toList(), withoutEmail: withoutEmail);
+}

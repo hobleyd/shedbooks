@@ -40,6 +40,21 @@ void main() {
     });
   });
 
+  test('collectEmails lists each address once and names those without one', () {
+    // Act
+    final result = collectEmails([
+      (name: 'Ada', email: ' ada@example.org '),
+      (name: 'Bob', email: 'ADA@example.org'),
+      (name: 'Cat', email: 'cat@example.org, cat@work.example'),
+      (name: 'Dan', email: 'N/A'),
+      (name: 'Eve', email: ''),
+    ]);
+
+    // Assert
+    expect(result.addresses, ['ada@example.org', 'cat@example.org', 'cat@work.example']);
+    expect(result.withoutEmail, ['Dan', 'Eve']);
+  });
+
   group('isMembershipOverdue', () {
     final DateTime dec2026 = DateTime(2026, 12, 19);
     final DateTime jan2027 = DateTime(2027, 1, 1);
