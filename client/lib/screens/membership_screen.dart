@@ -46,6 +46,7 @@ import '../widgets/link_payer_dialog.dart';
 import '../widgets/member_contacts_pdf_report.dart';
 import '../widgets/pdf_report_components.dart';
 import '../widgets/pinned_footer_table.dart';
+import '../widgets/rename_mailbox_dialog.dart';
 
 // ── Date format helpers ────────────────────────────────────────────────────
 
@@ -97,6 +98,7 @@ class _MemberRow {
   final DateTime? o365SyncedAt;
   final DateTime? o365SyncFailedAt;
   final String? o365MailboxUpn;
+  final String? suggestedO365Upn;
   final String? shedbooksAppRole;
 
   /// Saved equipment training (equipment + date), as shown in the table.
@@ -163,6 +165,7 @@ class _MemberRow {
         o365SyncedAt = null,
         o365SyncFailedAt = null,
         o365MailboxUpn = null,
+        suggestedO365Upn = null,
         shedbooksAppRole = null,
         training = const [],
         trainedAssetIds = {},
@@ -210,6 +213,7 @@ class _MemberRow {
         o365SyncedAt = e.o365SyncedAt,
         o365SyncFailedAt = e.o365SyncFailedAt,
         o365MailboxUpn = e.o365MailboxUpn,
+        suggestedO365Upn = e.suggestedO365Upn,
         shedbooksAppRole = e.shedbooksAppRole,
         training = e.equipmentTraining,
         trainedAssetIds =
@@ -231,6 +235,10 @@ class _MemberRow {
         _origTrainedAssetIds =
             e.equipmentTraining.map((t) => t.equipment.assetId).toSet(),
         _origGymWaiver = _isoToDisplay(e.gymWaiver ?? '');
+
+  /// Whether the first or last name has unsaved changes.
+  bool get isNameDirty =>
+      lastNameCtrl.text != _origLastName || firstNameCtrl.text != _origFirstName;
 
   bool get isDirty =>
       lastNameCtrl.text != _origLastName ||
@@ -563,6 +571,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
           ? await client.post('/members', body)
           : await client.put('/members/${row.id}', body);
       if (res.statusCode == 200 || res.statusCode == 201) {
+        final bool renamed = row.isNameDirty;
         String? trainingError;
         if (row.isTrainingDirty) {
           final String memberId = row.id ??
@@ -575,6 +584,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
           ScaffoldMessenger.of(context)
               .showSnackBar(SnackBar(content: Text(trainingError)));
         }
+        if (renamed && row.id != null) _offerMailboxRename(row.id!);
       } else {
         final msg =
             (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String? ??
@@ -589,6 +599,91 @@ class _MembershipScreenState extends State<MembershipScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Error saving: $e')));
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// After a name change, points out that the member's O365 address still
+  /// has the old name.
+  void _offerMailboxRename(String memberId) {
+    if (!mounted ||
+        !context.read<PermissionService>().canPerform(PermissionAction.membersCreateMailbox)) {
+      return;
+    }
+    _MemberRow? find() => _rows.where((r) => r.id == memberId).firstOrNull;
+    final _MemberRow? row = find();
+    if (row?.o365MailboxUpn == null ||
+        row!.suggestedO365Upn == null ||
+        row.suggestedO365Upn == row.o365MailboxUpn!.toLowerCase()) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Their O365 address is still ${row.o365MailboxUpn}.'),
+      duration: const Duration(seconds: 10),
+      persist: false,
+      action: SnackBarAction(
+        label: 'Rename',
+        onPressed: () {
+          // The list may have been reloaded since.
+          final _MemberRow? current = mounted ? find() : null;
+          if (current != null) _renameMailbox(current);
+        },
+      ),
+    ));
+  }
+
+  /// Changes the name and address of [row]'s O365 account to follow their
+  /// saved name.
+  Future<void> _renameMailbox(_MemberRow row) async {
+    if (_rows.any((r) => r.isDirty) || _pendingNewRow != null) {
+      // The list is reloaded afterwards, which would lose them.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Save or cancel your changes first')),
+      );
+      return;
+    }
+    final ApiClient client = context.read<ApiClient>();
+    final String oldUpn = row.o365MailboxUpn!;
+    final String memberEmail = row.emailCtrl.text.trim();
+    final String? localPart = await showDialog<String>(
+      context: context,
+      builder: (_) => RenameMailboxDialog(
+        name: '${row.firstNameCtrl.text} ${row.lastNameCtrl.text}'.trim(),
+        currentUpn: oldUpn,
+        suggestedUpn: row.suggestedO365Upn,
+      ),
+    );
+    if (localPart == null || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      final res = await client.post(
+        '/members/${row.id}/rename-mailbox',
+        jsonEncode({'localPart': localPart}),
+      );
+      if (!mounted) return;
+      if (res.statusCode != 200) {
+        String message = 'Renaming failed (${res.statusCode})';
+        try {
+          message =
+              (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String? ?? message;
+        } catch (_) {}
+        _showErrorDialog('Mailbox rename failed', message);
+        return;
+      }
+      final String upn = (jsonDecode(res.body) as Map<String, dynamic>)['upn'] as String;
+      await _load();
+      if (!mounted) return;
+      final bool emailIsOld =
+          upn != oldUpn.toLowerCase() && memberEmail.toLowerCase() == oldUpn.toLowerCase();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('The O365 address is now $upn.'
+            '${emailIsOld ? ' Their Email field still has the old one.' : ''}'),
+        duration: const Duration(seconds: 8),
+      ));
+    } catch (e) {
+      if (mounted) _showErrorDialog('Mailbox rename failed', 'Error: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1426,6 +1521,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
                         onSave: _saveRow,
                         onDelete: _deleteRow,
                         onCreateMailbox: _createMailbox,
+                        onRenameMailbox: _renameMailbox,
                         onSetAppRole: _setAppRole,
                         currentUserEmail: authState.user?.email,
                         onChanged: _updateDirty,
@@ -1668,6 +1764,7 @@ class _MemberTable extends StatefulWidget {
   final Future<void> Function(_MemberRow) onSave;
   final Future<void> Function(_MemberRow) onDelete;
   final Future<void> Function(_MemberRow)? onCreateMailbox;
+  final Future<void> Function(_MemberRow)? onRenameMailbox;
   final Future<void> Function(_MemberRow, AppRole?)? onSetAppRole;
   final String? currentUserEmail;
   final VoidCallback onChanged;
@@ -1689,6 +1786,7 @@ class _MemberTable extends StatefulWidget {
     required this.onSave,
     required this.onDelete,
     this.onCreateMailbox,
+    this.onRenameMailbox,
     this.onSetAppRole,
     this.currentUserEmail,
     required this.onChanged,
@@ -2599,16 +2697,20 @@ class _MemberTableState extends State<_MemberTable> {
                         SizedBox(
                           width: 32,
                           height: 32,
-                          child: Tooltip(
-                            message: 'O365 mailbox: ${row.o365MailboxUpn}',
-                            child: Center(
-                              child: Icon(Icons.mail,
-                                  size: 18,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant
-                                      .withAlpha(150)),
-                            ),
+                          child: IconButton(
+                            icon: Icon(Icons.mail,
+                                size: 18,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant
+                                    .withAlpha(150)),
+                            tooltip: 'O365 mailbox: ${row.o365MailboxUpn}\nClick to rename',
+                            onPressed: widget.onRenameMailbox == null
+                                ? null
+                                : () => widget.onRenameMailbox!(row),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 32, minHeight: 32),
                           ),
                         ),
                       if (widget.canSetRole && row.o365MailboxUpn != null)

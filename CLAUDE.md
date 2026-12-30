@@ -123,6 +123,13 @@ Each Money-Out transaction carries `payment_method` (migration 067): `directDebi
 - **Transactions screen** shows one upload button per method for the selected payments: **Bank Upload** builds the ABA file (`WMSyymmddNNN.aba`) and **BPAY Upload** builds the CommBiz BPAY CSV (`BPYyymmddNNN.csv`, built by `client/lib/utils/bpay_file.dart`). They are separate buttons because a single click that triggers two downloads is often blocked by the browser. Both draw their sequence from `/aba-sequences/next`, which means BPAY files are audited as `ABA_EXPORT`, and both stamp `aba_batch_name`.
 - **BPAY file**: CommBiz BPay Payments spec v7. It writes one header + detail pair per payment ("individual debit"), so each payment is its own statement line and reconciliation matches it by date + amount. A `BPY` batch name never matches the `WMS` batch matcher. The Payment Date is left blank, so the bank pays on the day the file is submitted. The CRN is the transaction's Payment Reference when set, otherwise the contact's `bpayReference`, and it must be 2–20 digits.
 
+## Renaming an O365 Mailbox
+Saving a new member name doesn't touch their O365 account. The mail icon on the Members screen (also offered after a name change is saved) does: `POST /members/{id}/rename-mailbox` with `{localPart}`, under the `members-create-mailbox` action, runs `rename_o365_mailbox.ps1` and then updates `members.o365_mailbox_upn`.
+
+- The domain stays that of the current address, and the old address is kept as an alias. `suggestedO365Upn` on each member is the address their saved name gives.
+- It is safe to repeat: the mailbox is found by any of its addresses, so it also picks up accounts already renamed in the admin center.
+- Exchange sets the addresses; Graph sets the sign-in address and names (`Set-User` can't change a UPN). If Graph refuses, the email address has already changed, and the error says so.
+
 ## Member Equipment Training
 Which Wood Shop / Metal Shop equipment (Asset register Sections, matched case-insensitively — `TrainingSection`) each member is trained on lives in `member_equipment_training` (migration 066): one active row per member + asset, with `trained_on` = the day the tick was saved.
 

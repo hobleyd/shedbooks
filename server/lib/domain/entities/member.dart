@@ -15,6 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with Shedbooks. If not, see <https://www.gnu.org/licenses/>.
 
+import '../services/o365_local_part.dart';
+
 /// A club member record.
 ///
 /// [membershipStatus] is stored verbatim from source data and may be:
@@ -189,6 +191,19 @@ class Member {
   /// (see [isValidEmailFormat]) — i.e. this member can receive a synced
   /// O365 GAL contact.
   bool get hasSyncableEmail => email != null && isValidEmailFormat(email!);
+
+  /// The address [o365MailboxUpn] would have if it followed the member's
+  /// current name, or null without a mailbox or a usable name.
+  String? get suggestedO365Upn {
+    final String? upn = o365MailboxUpn;
+    if (upn == null) return null;
+    try {
+      final String local = buildO365LocalPart(firstName: firstName, lastName: lastName);
+      return '$local${upn.substring(upn.lastIndexOf('@'))}';
+    } on O365LocalPartException {
+      return null;
+    }
+  }
 
   /// True once a tenant sign-in account has been created for this member.
   bool get hasO365Mailbox => o365MailboxUpn != null;

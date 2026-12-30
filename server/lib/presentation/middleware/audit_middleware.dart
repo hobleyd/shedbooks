@@ -185,7 +185,7 @@ String? _recordId(String path) {
     'generate-certificate', 'sections', 'available-licenses',
     'create-mailbox', 'executed-date', 'app-role', 'role', 'permissions',
     'equipment-training', 'training-equipment', 'upload', 'cfm-gl-mappings',
-    'member', 'gst-confirmation',
+    'member', 'gst-confirmation', 'rename-mailbox',
   };
   final last = parts.last;
   if (nonIdSegments.contains(last)) return null;

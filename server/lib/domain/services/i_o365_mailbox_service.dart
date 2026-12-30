@@ -100,4 +100,22 @@ abstract interface class IO365MailboxService {
     required String temporaryPassword,
     required String licenseSkuId,
   });
+
+  /// Changes the email and sign-in address of the account that has
+  /// [currentAddress] to [newAddress], and its name to [firstName]
+  /// [lastName]. The old address is kept as an alias. Can safely be run
+  /// again after a failure.
+  ///
+  /// Throws [O365MailboxConflictException] if [newAddress] belongs to
+  /// somebody else or no mailbox has [currentAddress]; nothing was changed.
+  ///
+  /// Throws [O365MailboxException] if the session failed, or if the email
+  /// address changed but the sign-in address couldn't be.
+  Future<void> renameMailbox({
+    required O365SyncSettings settings,
+    required String currentAddress,
+    required String newAddress,
+    required String firstName,
+    required String lastName,
+  });
 }

@@ -940,6 +940,56 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /members/{id}/rename-mailbox:
+    post:
+      summary: Rename a member's O365 account
+      description: >
+        Changes the email and sign-in address of the member's existing
+        account, and its name to the member's saved name. The domain stays the
+        same and the old address is kept as an alias. Can be repeated safely.
+        Needs the members-create-mailbox action.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [localPart]
+              properties:
+                localPart:
+                  type: string
+                  description: The part of the new address before the @.
+                  example: jane.smith
+      responses:
+        '200':
+          description: Renamed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  previousUpn:
+                    type: string
+                  upn:
+                    type: string
+        '400':
+          description: Unusable address, no mailbox, or O365 isn't configured
+        '404':
+          description: Member not found
+        '409':
+          description: The address belongs to somebody else, or the mailbox is gone
+        '502':
+          description: The Microsoft 365 session failed or only partly finished
+
   /members/membership-types:
     get:
       summary: List membership types for the Membership screen's picker (Members page read)

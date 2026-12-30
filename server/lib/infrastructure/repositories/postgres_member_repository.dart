@@ -336,6 +336,23 @@ class PostgresMemberRepository implements IMemberRepository {
   }
 
   @override
+  Future<void> setO365MailboxUpn({
+    required String id,
+    required String entityId,
+    required String upn,
+  }) async {
+    await _pool.execute(
+      Sql.named('''
+        UPDATE members
+        SET o365_mailbox_upn = @upn
+        WHERE id = @id::uuid
+          AND entity_id = @entityId
+      '''),
+      parameters: {'id': id, 'entityId': entityId, 'upn': _encStr(upn)},
+    );
+  }
+
+  @override
   Future<void> setShedbooksAppRole({
     required String id,
     required String entityId,

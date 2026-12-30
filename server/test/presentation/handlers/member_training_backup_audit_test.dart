@@ -42,6 +42,7 @@ import 'package:shedbooks_server/application/member/list_training_equipment_use_
 import 'package:shedbooks_server/application/member/set_member_equipment_training_use_case.dart';
 import 'package:shedbooks_server/application/member/update_member_use_case.dart';
 import 'package:shedbooks_server/application/o365/create_member_mailbox_use_case.dart';
+import 'package:shedbooks_server/application/o365/rename_member_mailbox_use_case.dart';
 import 'package:shedbooks_server/application/o365/list_available_o365_licenses_use_case.dart';
 import 'package:shedbooks_server/application/o365/set_member_app_role_use_case.dart';
 import 'package:shedbooks_server/application/o365/sync_members_to_o365_use_case.dart';
@@ -73,6 +74,8 @@ class _MockSync extends Mock implements SyncMembersToO365UseCase {}
 class _MockLicenses extends Mock implements ListAvailableO365LicensesUseCase {}
 
 class _MockMailbox extends Mock implements CreateMemberMailboxUseCase {}
+
+class _MockRename extends Mock implements RenameMemberMailboxUseCase {}
 
 class _MockAppRole extends Mock implements SetMemberAppRoleUseCase {}
 
@@ -289,6 +292,7 @@ void main() {
           syncO365: _MockSync(),
           availableLicenses: _MockLicenses(),
           createMailbox: _MockMailbox(),
+          renameMailbox: _MockRename(),
           setAppRole: _MockAppRole(),
           trainingEquipment: ListTrainingEquipmentUseCase(training),
           listTraining: ListMemberEquipmentTrainingUseCase(training),

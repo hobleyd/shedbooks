@@ -34,7 +34,7 @@ enum PermissionAction {
       'invoices-manage-unpaid', 'Edit/delete unpaid invoices', PermissionPage.invoices),
   membersSyncO365('members-sync-o365', 'Sync to O365', PermissionPage.members),
   membersCreateMailbox(
-      'members-create-mailbox', 'Create O365 mailbox', PermissionPage.members),
+      'members-create-mailbox', 'Create or rename O365 mailbox', PermissionPage.members),
   membersSetRole('members-set-role', 'Grant/change Shedbooks access', PermissionPage.members),
   capexApproveReject(
       'capex-approve-reject', 'Approve/reject requests', PermissionPage.capexRequests),

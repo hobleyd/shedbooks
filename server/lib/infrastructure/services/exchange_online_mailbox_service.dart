@@ -33,12 +33,14 @@ class ExchangeOnlineMailboxService implements IO365MailboxService {
   final ProcessRunner _runProcess;
   final String _listLicensesScriptPath;
   final String _createMailboxScriptPath;
+  final String _renameMailboxScriptPath;
   final Duration _timeout;
 
   ExchangeOnlineMailboxService({
     ProcessRunner? runProcess,
     String? listLicensesScriptPath,
     String? createMailboxScriptPath,
+    String? renameMailboxScriptPath,
     // create_o365_mailbox.ps1 establishes two full sessions (Graph, then
     // Exchange) plus several module imports before it does anything — see
     // that script's header for the connect-count budget this is sized
@@ -52,6 +54,9 @@ class ExchangeOnlineMailboxService implements IO365MailboxService {
         _createMailboxScriptPath = createMailboxScriptPath ??
             Platform.environment['O365_CREATE_MAILBOX_SCRIPT_PATH'] ??
             'scripts/create_o365_mailbox.ps1',
+        _renameMailboxScriptPath = renameMailboxScriptPath ??
+            Platform.environment['O365_RENAME_MAILBOX_SCRIPT_PATH'] ??
+            'scripts/rename_o365_mailbox.ps1',
         _timeout = timeout;
 
   @override
@@ -171,6 +176,77 @@ class ExchangeOnlineMailboxService implements IO365MailboxService {
               'The selected license no longer has a spare seat — refresh and pick another.');
         default:
           throw O365MailboxException('Unrecognized create-mailbox result status: $status');
+      }
+    } finally {
+      await tempDir.delete(recursive: true).catchError((_) => tempDir);
+    }
+  }
+
+  @override
+  Future<void> renameMailbox({
+    required O365SyncSettings settings,
+    required String currentAddress,
+    required String newAddress,
+    required String firstName,
+    required String lastName,
+  }) async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('o365rename-');
+    try {
+      final String certPath = '${tempDir.path}/cert.pfx';
+      final String configPath = '${tempDir.path}/config.json';
+      final String outputPath = '${tempDir.path}/results.json';
+
+      await File(certPath).writeAsBytes(base64Decode(settings.certificatePfxBase64));
+      await _restrictPermissions(certPath);
+
+      await File(configPath).writeAsString(jsonEncode({
+        'tenantId': settings.tenantId,
+        'appId': settings.clientId,
+        'certificatePath': certPath,
+        'certificatePassword': settings.certificatePassword,
+        'currentAddress': currentAddress,
+        'newAddress': newAddress,
+        'firstName': firstName,
+        'lastName': lastName,
+      }));
+      await _restrictPermissions(configPath);
+
+      await _runScript(
+        _renameMailboxScriptPath,
+        configPath,
+        outputPath,
+        sessionErrorMessage: 'renaming an O365 mailbox',
+      );
+
+      final File outputFile = File(outputPath);
+      if (!await outputFile.exists()) {
+        throw const O365MailboxException('O365 mailbox rename produced no results file');
+      }
+
+      final Map<String, dynamic> decoded =
+          jsonDecode(await outputFile.readAsString()) as Map<String, dynamic>;
+      final String? status = decoded['status'] as String?;
+      final String detail = decoded['detail'] as String? ?? '';
+      switch (status) {
+        case 'renamed':
+          return;
+        case 'not_found':
+          throw O365MailboxConflictException(
+              'No mailbox in Microsoft 365 has the address $currentAddress. It may have '
+              'been deleted. Nothing was changed.');
+        case 'address_in_use':
+          throw O365MailboxConflictException(
+              '$newAddress is already used by $detail. Nothing was changed. Choose '
+              'another address, or free that one up first.');
+        case 'sign_in_failed':
+          throw O365MailboxException(
+              'The email address is now $newAddress, but the name and sign-in address '
+              'could not be changed, so they still sign in with the old one. Microsoft '
+              'can refuse this for accounts with an administrator role; change those in '
+              'the Microsoft 365 admin center, then rename again here to save the new '
+              'address. Otherwise just try again. Details: ${_snippet(detail)}');
+        default:
+          throw O365MailboxException('Unrecognized rename-mailbox result status: $status');
       }
     } finally {
       await tempDir.delete(recursive: true).catchError((_) => tempDir);

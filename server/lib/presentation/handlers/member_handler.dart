@@ -31,6 +31,7 @@ import '../../application/member/list_training_equipment_use_case.dart';
 import '../../application/member/set_member_equipment_training_use_case.dart';
 import '../../application/member/update_member_use_case.dart';
 import '../../application/o365/create_member_mailbox_use_case.dart';
+import '../../application/o365/rename_member_mailbox_use_case.dart';
 import '../../application/o365/list_available_o365_licenses_use_case.dart';
 import '../../application/o365/set_member_app_role_use_case.dart';
 import '../../application/o365/sync_members_to_o365_use_case.dart';
@@ -63,6 +64,7 @@ class MemberHandler {
   final SyncMembersToO365UseCase _syncO365;
   final ListAvailableO365LicensesUseCase _availableLicenses;
   final CreateMemberMailboxUseCase _createMailbox;
+  final RenameMemberMailboxUseCase _renameMailbox;
   final SetMemberAppRoleUseCase _setAppRole;
   final ListTrainingEquipmentUseCase _trainingEquipment;
   final ListMemberEquipmentTrainingUseCase _listTraining;
@@ -78,6 +80,7 @@ class MemberHandler {
     required SyncMembersToO365UseCase syncO365,
     required ListAvailableO365LicensesUseCase availableLicenses,
     required CreateMemberMailboxUseCase createMailbox,
+    required RenameMemberMailboxUseCase renameMailbox,
     required SetMemberAppRoleUseCase setAppRole,
     required ListTrainingEquipmentUseCase trainingEquipment,
     required ListMemberEquipmentTrainingUseCase listTraining,
@@ -91,6 +94,7 @@ class MemberHandler {
         _syncO365 = syncO365,
         _availableLicenses = availableLicenses,
         _createMailbox = createMailbox,
+        _renameMailbox = renameMailbox,
         _setAppRole = setAppRole,
         _trainingEquipment = trainingEquipment,
         _listTraining = listTraining,
@@ -442,6 +446,47 @@ class MemberHandler {
         CreateMailboxResponse.fromResult(result).toJsonString(),
         headers: _jsonHeaders,
       );
+    } on MemberNotFoundException catch (e) {
+      return _notFound(e.message);
+    } on O365SyncNotConfiguredException catch (e) {
+      return _badRequest(e.message);
+    } on O365MailboxConflictException catch (e) {
+      return _conflict(e.message);
+    } on O365MailboxException catch (e) {
+      return _syncFailed(e.message);
+    }
+  }
+
+  /// POST /members/:id/rename-mailbox — gives the member's O365 account their
+  /// saved name and a new address, keeping the old address as an alias.
+  Future<Response> handleRenameMailbox(Request request, String id) async {
+    final entityId = _entityId(request);
+    if (entityId == null) return _orgRequired();
+
+    final String localPart;
+    try {
+      final json = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+      localPart = json['localPart'] as String;
+    } catch (_) {
+      return _badRequest('Request body must be JSON with a localPart string');
+    }
+
+    try {
+      final result = await _renameMailbox.execute(
+        memberId: id,
+        entityId: entityId,
+        localPart: localPart,
+      );
+      _auditChanges(request)?.set({
+        'memberId': id,
+        'o365MailboxUpn': {'from': result.previousUpn, 'to': result.upn},
+      });
+      return Response.ok(
+        jsonEncode({'previousUpn': result.previousUpn, 'upn': result.upn}),
+        headers: _jsonHeaders,
+      );
+    } on MemberValidationException catch (e) {
+      return _badRequest(e.message);
     } on MemberNotFoundException catch (e) {
       return _notFound(e.message);
     } on O365SyncNotConfiguredException catch (e) {

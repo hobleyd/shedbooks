@@ -234,4 +234,63 @@ void main() {
       expect(act(sut), throwsA(isA<O365MailboxException>()));
     });
   });
+
+  group('ExchangeOnlineMailboxService.renameMailbox', () {
+    Map<String, dynamic>? config;
+
+    Future<void> rename(String status, [String? detail]) => ExchangeOnlineMailboxService(
+          runProcess: (executable, arguments) async {
+            if (executable == 'pwsh') {
+              config = jsonDecode(await File(argAfter(arguments, '-ConfigPath')).readAsString())
+                  as Map<String, dynamic>;
+              await File(argAfter(arguments, '-OutputPath'))
+                  .writeAsString(jsonEncode({'status': status, 'detail': detail}));
+            }
+            return ProcessResult(0, 0, '', '');
+          },
+        ).renameMailbox(
+          settings: tSettings,
+          currentAddress: 'jane.smith@club.com',
+          newAddress: 'jane.jones@club.com',
+          firstName: 'Jane',
+          lastName: 'Jones',
+        );
+
+    test('passes the addresses and names to the script', () async {
+      // Act
+      await rename('renamed');
+
+      // Assert
+      expect(config, containsPair('currentAddress', 'jane.smith@club.com'));
+      expect(config, containsPair('newAddress', 'jane.jones@club.com'));
+      expect(config, containsPair('firstName', 'Jane'));
+      expect(config, containsPair('lastName', 'Jones'));
+    });
+
+    test('says who has the address when it is taken', () async {
+      // Act / Assert
+      await expectLater(
+        rename('address_in_use', 'J Jones (MailContact)'),
+        throwsA(isA<O365MailboxConflictException>()
+            .having((e) => e.message, 'message', contains('J Jones (MailContact)'))),
+      );
+    });
+
+    test('reports a missing mailbox as a conflict', () async {
+      // Act / Assert
+      await expectLater(rename('not_found'), throwsA(isA<O365MailboxConflictException>()));
+    });
+
+    test('says what did change when only the sign-in address failed', () async {
+      // Act / Assert
+      await expectLater(
+        rename('sign_in_failed', 'Insufficient privileges'),
+        throwsA(isA<O365MailboxException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('email address is now jane.jones@club.com'),
+                contains('Insufficient privileges')))),
+      );
+    });
+  });
 }

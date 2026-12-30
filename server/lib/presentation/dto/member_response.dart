@@ -44,6 +44,9 @@ class MemberResponse {
   final String? o365SyncedAt;
   final String? o365SyncFailedAt;
   final String? o365MailboxUpn;
+
+  /// The address the mailbox would have under the member's current name.
+  final String? suggestedO365Upn;
   final String? o365MailboxCreatedAt;
   final String? shedbooksAppRole;
   final String? shedbooksAppRoleSetAt;
@@ -76,6 +79,7 @@ class MemberResponse {
     this.o365SyncedAt,
     this.o365SyncFailedAt,
     this.o365MailboxUpn,
+    this.suggestedO365Upn,
     this.o365MailboxCreatedAt,
     this.shedbooksAppRole,
     this.shedbooksAppRoleSetAt,
@@ -112,6 +116,7 @@ class MemberResponse {
       o365SyncedAt: entity.o365SyncedAt?.toUtc().toIso8601String(),
       o365SyncFailedAt: entity.o365SyncFailedAt?.toUtc().toIso8601String(),
       o365MailboxUpn: entity.o365MailboxUpn,
+      suggestedO365Upn: entity.suggestedO365Upn,
       o365MailboxCreatedAt: entity.o365MailboxCreatedAt?.toUtc().toIso8601String(),
       shedbooksAppRole: entity.shedbooksAppRole,
       shedbooksAppRoleSetAt: entity.shedbooksAppRoleSetAt?.toUtc().toIso8601String(),
@@ -145,6 +150,7 @@ class MemberResponse {
         'o365SyncedAt': o365SyncedAt,
         'o365SyncFailedAt': o365SyncFailedAt,
         'o365MailboxUpn': o365MailboxUpn,
+        'suggestedO365Upn': suggestedO365Upn,
         'o365MailboxCreatedAt': o365MailboxCreatedAt,
         'shedbooksAppRole': shedbooksAppRole,
         'shedbooksAppRoleSetAt': shedbooksAppRoleSetAt,

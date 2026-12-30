@@ -155,6 +155,15 @@ abstract interface class IMemberRepository {
     required String upn,
   });
 
+  /// Records that the account of member [id] now has the address [upn], after
+  /// a rename. Keeps the creation date, and doesn't touch
+  /// `updated_at`/`etag`, for the same reason as [markO365MailboxCreated].
+  Future<void> setO365MailboxUpn({
+    required String id,
+    required String entityId,
+    required String upn,
+  });
+
   /// Records the Shedbooks app role now in effect for member [id]'s O365
   /// mailbox account — see [Member.shedbooksAppRole]. Pass `role: null` to
   /// record that access has been revoked. Deliberately does not touch

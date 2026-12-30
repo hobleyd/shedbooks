@@ -65,6 +65,10 @@ class MemberEntry {
   /// mailbox", or null if none has been created.
   final String? o365MailboxUpn;
 
+  /// The address the mailbox would have under the member's saved name, or
+  /// null without a mailbox.
+  final String? suggestedO365Upn;
+
   /// The Shedbooks app role ('viewer'/'contributor'/'administrator') last
   /// granted to this member's O365 mailbox account, or null if they have
   /// no access.
@@ -94,6 +98,7 @@ class MemberEntry {
     this.o365SyncedAt,
     this.o365SyncFailedAt,
     this.o365MailboxUpn,
+    this.suggestedO365Upn,
     this.shedbooksAppRole,
     required this.etag,
   });
@@ -132,6 +137,7 @@ class MemberEntry {
           ? DateTime.parse(json['o365SyncFailedAt'] as String)
           : null,
       o365MailboxUpn: json['o365MailboxUpn'] as String?,
+      suggestedO365Upn: json['suggestedO365Upn'] as String?,
       // '' is treated as "no access", same as null.
       shedbooksAppRole: json['shedbooksAppRole'] == ''
           ? null

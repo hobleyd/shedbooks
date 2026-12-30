@@ -117,6 +117,7 @@ import '../application/member/import_members_use_case.dart';
 import '../application/member/list_members_use_case.dart';
 import '../application/member/update_member_use_case.dart';
 import '../application/o365/create_member_mailbox_use_case.dart';
+import '../application/o365/rename_member_mailbox_use_case.dart';
 import '../application/o365/generate_o365_certificate_use_case.dart';
 import '../application/o365/get_o365_sync_settings_use_case.dart';
 import '../application/o365/list_available_o365_licenses_use_case.dart';
@@ -481,6 +482,11 @@ Handler buildRouter({
       memberRepository,
       o365MailboxService,
       TemporaryPasswordGenerator(),
+    ),
+    renameMailbox: RenameMemberMailboxUseCase(
+      o365SettingsRepository,
+      memberRepository,
+      o365MailboxService,
     ),
     setAppRole: SetMemberAppRoleUseCase(
       memberRepository,
@@ -995,6 +1001,14 @@ Router _memberRouter(
         permissions,
         PermissionAction.membersCreateMailbox,
         (r) => h.handleCreateMailbox(r, id),
+      )(req),
+    )
+    ..post(
+      '/<id>/rename-mailbox',
+      (Request req, String id) => _action(
+        permissions,
+        PermissionAction.membersCreateMailbox,
+        (r) => h.handleRenameMailbox(r, id),
       )(req),
     )
     ..put(
